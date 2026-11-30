@@ -74,11 +74,11 @@ export function cleanEntryBody(value: unknown): Record<string, unknown> | null {
 }
 
 // 同じ結果にする条件（2026-11-28）。撮影のネットワークを実機で書き出したもの（ノード・パラメータ・入出力の表示名・フレーム）。
-// 形は決まっているが、ここでは中身を解釈せず、大きさだけを抑える: 入れ子 5 段・配列 40 件・文字 600 字・キーは英小文字と _ だけ、全体 32KB まで。
+// 形は決まっているが、ここでは中身を解釈せず、大きさだけを抑える: 入れ子 5 段・配列 40 件・文字 4000 字・キーは英小文字と _ だけ、全体 32KB まで。
 export const CONDITIONS_MAX_CHARS = 32000;
 const CONDITION_KEY = /^[a-z_]{1,24}$/;
 function cleanValue(value: unknown, depth: number): unknown {
-  if (typeof value === "string") return value.slice(0, 600);
+  if (typeof value === "string") return value.slice(0, 4000); // コード（VEXpression など）は長い。切ると再現できない（2026-11-28）
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;
   if (typeof value === "boolean") return value;
   if (depth >= 5 || value === null || typeof value !== "object") return null;

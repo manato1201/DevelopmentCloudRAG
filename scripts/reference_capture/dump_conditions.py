@@ -199,6 +199,12 @@ def conditions_for(recipe: dict) -> dict:
                 child = node.node(spec["name"])
                 if child is not None:
                     info["vop"].append(_node_info(child, spec["name"], spec.get("parms") or {}))
+            # 最初からある出力のノード（geometryvopoutput1）への線も書く（以前は、Cd・P へつなぐ線が抜け、再現できなかった。2026-11-28）
+            out = node.node(_shot["VOP_ALIASES"]["out"])
+            if out is not None and out.inputConnections():
+                out_info = _node_info(out, out.name(), {})
+                out_info["preset"] = True  # 自分で置かないノード（Attribute VOP の中に、最初からある）
+                info["vop"].append(out_info)
         nodes.append(info)
         if sweep and sweep.get("node"):
             target = geo.node(sweep["node"])

@@ -27,6 +27,8 @@ assert.ok(!("Bad-Key" in withCond.conditions.nodes[0]), "odd keys are dropped");
 assert.equal(ref.cleanConditions({ frame: 1, nodes: [] }), null, "no nodes, no conditions");
 assert.equal(ref.cleanConditions({ nodes: Array.from({ length: 40 }, () => ({ note: "x".repeat(600), more: "y".repeat(600) })) }), null, "too large is rejected");
 assert.equal(ref.cleanEntryBody({ what: "x", conditions: "text" }).conditions, undefined);
+const code = "x".repeat(1500);
+assert.equal(ref.cleanConditions({ nodes: [{ name: "n", parms: [{ name: "snippet", value: code }] }] }).nodes[0].parms[0].value.length, 1500, "code is kept whole");
 assert.equal(body.references.length, 1, "non-http references are dropped");
 
 // ---- ハンドラ（実際のスキーマで） ----

@@ -19,6 +19,9 @@ import html
 _MAX_NODES = 40
 _MAX_ROWS = 40
 _TEXT = 300
+_CODE = 2000  # コードの欄（VEXpression など）は、そのまま全部（切ると、再現できない）
+# コードを入れる欄（内部名）。値を、コードの枠で、改行を保って出す
+CODE_PARMS = {"snippet", "vexsrc", "code", "python", "script", "expr", "vex_code", "vexpression"}
 
 _WARN = "background-color:#422006;color:#fde68a;padding:6px"
 
@@ -38,8 +41,10 @@ def _clean_node(raw) -> dict | None:
     if not isinstance(raw, dict) or not raw.get("type"):
         return None
     node = {k: _s(raw.get(k)) for k in ("name", "type", "label", "category", "context", "replacement")}
+    node["preset"] = bool(raw.get("preset"))
     node["hidden"] = bool(raw.get("hidden"))
-    node["parms"] = [{k: _s(p.get(k)) for k in ("name", "label", "where", "value")}
+    node["parms"] = [{k: _s(p.get(k), _CODE if k == "value" and str(p.get("name") or "").lower() in CODE_PARMS else _TEXT)
+                      for k in ("name", "label", "where", "value")}
                      for p in (raw.get("parms") or [])[:_MAX_ROWS] if isinstance(p, dict)]
     node["inputs"] = [{"index": _i(c.get("index")), "label": _s(c.get("label")), "from": _s(c.get("from")),
                        "output": _i(c.get("output")), "output_label": _s(c.get("output_label"))}
@@ -91,7 +96,10 @@ def _place(node: dict) -> str:
 def _node_lines(node: dict, esc) -> list[str]:
     title = f"<b>{esc(node['label'] or node['type'])}</b>（{esc(node['type'])}）"
     place = _place(node)
-    lines = [f"{esc(place)}{title} を置き、名前を <code>{esc(node['name'])}</code> にする"]
+    if node.get("preset"):  # Attribute VOP の中に、最初からあるノード（出力など）。置かずに、つなぐだけ
+        lines = [f"最初からある {title}（<code>{esc(node['name'])}</code>）に、つなぐ"]
+    else:
+        lines = [f"{esc(place)}{title} を置き、名前を <code>{esc(node['name'])}</code> にする"]
     if node.get("hidden"):
         alt = f"。代わり: {esc(node['replacement'])}" if node.get("replacement") else ""
         lines.append(f"<span style='color:#fbbf24'>⚠ Tab メニューに出ない古いノードです{alt}</span>")
@@ -101,8 +109,12 @@ def _node_lines(node: dict, esc) -> list[str]:
         lines.append(f"つなぐ: <code>{esc(c['from'])}</code> の {out} → {inp}")
     for p in node["parms"]:
         where = f"{esc(p['where'])} の " if p["where"] else ""
-        lines.append(f"{where}<b>{esc(p['label'])}</b>（<code>{esc(p['name'])}</code>）= {esc(p['value'])}")
-    if not node["parms"]:
+        if p["name"].lower() in CODE_PARMS:  # コードは、枠に入れて、改行を保つ（選んでコピーできる）
+            lines.append(f"{where}<b>{esc(p['label'])}</b>（<code>{esc(p['name'])}</code>）に、次のコードを書く（選んでコピーできます）:"
+                         f"<pre style='background:#111827;color:#e5e7eb;padding:6px;margin:2px 0'>{esc(p['value'])}</pre>")
+        else:
+            lines.append(f"{where}<b>{esc(p['label'])}</b>（<code>{esc(p['name'])}</code>）= {esc(p['value'])}")
+    if not node["parms"] and not node.get("preset"):
         lines.append("パラメータは初期値のまま")
     return lines
 
@@ -126,7 +138,7 @@ def html_block(raw) -> str:
         sub = "".join(f"<li>{line}</li>" for line in lines[1:])
         vop = ""
         if node.get("vop"):
-            vop = "<li>中に入り、次の VOP を置く:<ul>" + "".join(
+            vop = "<li>ダブルクリックで中に入り（入力の geometryvopglobal1 と、出力の geometryvopoutput1 が、最初からある）、次のように置いて、つなぐ:<ul>" + "".join(
                 "<li>" + "<br>".join(_node_lines(v, esc)) + "</li>" for v in node["vop"]) + "</ul></li>"
         parts.append(f"<li>{lines[0]}<ul>{sub}{vop}</ul></li>")
     for light in cond["lights"]:

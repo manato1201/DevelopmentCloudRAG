@@ -78,6 +78,27 @@ def _arrange(parent, by_name: dict, keep: set) -> None:
         if name in keep:
             rows.setdefault(level(name), []).append(name)
     placed = 0
+    try:
+        vop = parent.childTypeCategory().name() == "Vop"
+    except Exception:  # noqa: BLE001
+        vop = False
+    if vop:
+        # VOP は、左から右へ流れ、ノードが縦に長い。深さごとに列にし、列の中は、ノードの高さで下へ積む
+        x = 0.0
+        for row in sorted(rows):
+            y = 0.0
+            widest = 0.0
+            for name in rows[row]:
+                node = parent.node(name)
+                if node is None:
+                    continue
+                w, h = node.size()
+                node.setPosition(hou.Vector2(x, y - h))
+                y -= h + 0.6
+                widest = max(widest, w)
+                placed += 1
+            x += widest + 2.5
+        return
     for row, names in rows.items():
         for i, name in enumerate(names):
             node = parent.node(name)
@@ -193,8 +214,17 @@ def shoot(editor, sc, dump, recipe: dict, cond: dict, target: Path) -> str:
             if helper is not None:
                 helper.destroy()
     parent = display.parent()
+    vop_nodes = next((n.get("vop") for n in cond.get("nodes") or [] if n.get("vop")), None)
+    if vop_nodes:
+        # VOP（マテリアル・Attribute VOP）の項目は、中の配線が要（どの出力を、どの入力へ）。Attribute VOP の中を撮る
+        parent = display
+        by_name = {v["name"]: v for v in vop_nodes}
+        by_name.setdefault("geometryvopglobal1", {"name": "geometryvopglobal1", "inputs": []})
+        keep = set(by_name)
+        display = None
     try:
-        display.setDisplayFlag(True)
+        if display is not None:
+            display.setDisplayFlag(True)
     except Exception:  # noqa: BLE001
         pass
     _arrange(parent, by_name, keep)
@@ -205,8 +235,9 @@ def shoot(editor, sc, dump, recipe: dict, cond: dict, target: Path) -> str:
         time.sleep(0.05)
     try:
         hou.clearAllSelected()  # 選んだノードがあると、パラメータの小窓がネットワークエディタに重なる
-        editor.setCurrentNode(display, False)
-        display.setSelected(False)
+        if display is not None:
+            editor.setCurrentNode(display, False)
+            display.setSelected(False)
     except Exception:  # noqa: BLE001
         pass
     sc._flush_qt_events()
@@ -323,10 +354,18 @@ def run() -> None:
                 cond = conditions.get(key)
                 if only and key not in only:
                     continue
-                if not isinstance(cond, dict) or "error" in cond or any(n.get("vop") for n in cond.get("nodes") or []):
+                if not isinstance(cond, dict) or "error" in cond:
                     continue
                 target = MEDIA / recipe["kind"] / key.replace("/", "_")
                 _close_start_dialogs()
+                if not ok and not ng:  # 起動直後の 1 枚目は、描き直しが間に合わず空になる。捨てる 1 枚を先に撮る
+                    import tempfile
+
+                    with tempfile.TemporaryDirectory() as scratch:
+                        try:
+                            shoot(editor, sc, dump, recipe, cond, Path(scratch))
+                        except Exception:  # noqa: BLE001
+                            pass
                 try:
                     result = shoot(editor, sc, dump, recipe, cond, target)
                 except Exception as exc:  # noqa: BLE001 -- 1 件が壊れても、ほかは続ける
