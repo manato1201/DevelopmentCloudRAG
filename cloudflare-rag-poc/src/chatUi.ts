@@ -1275,6 +1275,22 @@ export function chatUiHtml(): string {
         </div>
         <div class="table-scroll"><table class="admin-table" id="keysTable"><thead><tr><th>名前 / 最終利用</th><th>ロール</th><th>有効期限</th><th title="使用量 / 上限と、使用率（ドーナツ）">RAG予算（使用率）</th><th title="チュートリアル生成などで使うClaudeの予算">Claude予算</th><th></th></tr></thead><tbody></tbody></table></div>
       </div>
+
+      <div class="section">
+        <h2>トークンの追加申請</h2>
+        <p class="hint">予算を使い切った利用者が、Houdiniパネルから送った追加の申請です。承認すると、その量だけ使用量を戻します（上限は変えません。2026-12-01追加）。</p>
+        <div class="field-row">
+          <label>状態</label>
+          <select id="budgetRequestStatus">
+            <option value="pending" selected>未処理</option>
+            <option value="">すべて</option>
+            <option value="approved">承認済み</option>
+            <option value="rejected">却下</option>
+          </select>
+          <button class="btn" id="refreshBudgetRequests">再読み込み</button>
+        </div>
+        <div class="table-scroll"><table class="admin-table" id="budgetRequestsTable"><thead><tr><th>日時</th><th>ユーザー</th><th>種類</th><th>申請量</th><th>理由</th><th>状態</th><th></th></tr></thead><tbody></tbody></table></div>
+      </div>
     </div>
 
     <!-- namespace管理: admin専用 -->
@@ -1416,6 +1432,25 @@ export function chatUiHtml(): string {
         <div class="table-scroll"><table class="admin-table" id="tutorialFeedbackByTag"><thead><tr><th>タグ</th><th>件数</th><th>良い / 悪い</th><th>好評率</th><th>平均反復</th><th>平均コスト</th><th>平均cookエラー</th></tr></thead><tbody></tbody></table></div>
         <h3>評価の一覧</h3>
         <div class="table-scroll"><table class="admin-table" id="tutorialFeedbackTable"><thead><tr><th>日時</th><th>ユーザー</th><th>評価</th><th>チュートリアル</th><th>モデル / レベル</th><th>タグ</th><th>メモ</th><th>自動指標</th></tr></thead><tbody></tbody></table></div>
+      </div>
+
+      <div class="section">
+        <h2>生成したチュートリアル</h2>
+        <p class="hint">Houdiniパネルで保存されたチュートリアルの本文と、生成の条件（トピック・生成条件・元にする形・モデル・費用）です。管理者だけが閲覧できます（2026-12-01追加）。</p>
+        <div class="field-row">
+          <label>期間</label>
+          <select id="tutorialRecordDays">
+            <option value="30">直近30日間</option>
+            <option value="90" selected>直近90日間</option>
+            <option value="365">直近1年</option>
+          </select>
+          <label>題名・トピック</label>
+          <input type="text" id="tutorialRecordQuery" placeholder="任意（部分一致）">
+          <label>ユーザー名</label>
+          <input type="text" id="tutorialRecordUser" placeholder="任意（部分一致）">
+          <button class="btn" id="refreshTutorialRecords">再読み込み</button>
+        </div>
+        <div class="table-scroll"><table class="admin-table" id="tutorialRecordsTable"><thead><tr><th>日時</th><th>ユーザー</th><th>題名</th><th>レベル / 元にする形</th><th>モデル</th><th>費用 / 反復</th><th>文字数</th><th></th></tr></thead><tbody></tbody></table></div>
       </div>
 
       <div class="section">
@@ -2050,6 +2085,7 @@ export function chatUiHtml(): string {
           loadAdminOverview();
           loadNamespaceChecks();
           loadKeys();
+          loadBudgetRequests();
           loadNamespaces();
           loadNamespaceUsage();
           loadUsageStats();
@@ -2058,6 +2094,7 @@ export function chatUiHtml(): string {
           loadAuditLog();
           loadRatingStats();
           loadTutorialFeedback();
+          loadTutorialRecords();
           loadKnowledgeGaps();
         }
       }
@@ -2138,9 +2175,9 @@ export function chatUiHtml(): string {
   function runAutoRefresh() {
     const subtab = currentAdminSubtab();
     if (subtab === "overview") loadAdminOverview();
-    else if (subtab === "usage") { loadUsageStats(); loadClaudeCostStats(); loadGeminiCostStats(); loadAuditLog(); loadRatingStats(); loadTutorialFeedback(); loadKnowledgeGaps(); }
+    else if (subtab === "usage") { loadUsageStats(); loadClaudeCostStats(); loadGeminiCostStats(); loadAuditLog(); loadRatingStats(); loadTutorialFeedback(); loadTutorialRecords(); loadKnowledgeGaps(); }
     else if (subtab === "namespaces") { loadNamespaces(); loadNamespaceUsage(); }
-    else if (subtab === "users") loadKeys();
+    else if (subtab === "users") { loadKeys(); loadBudgetRequests(); }
     else if (subtab === "pilot") loadPilotSummary();
     else if (subtab === "knowledge") { loadKbOverview(); loadKbHistory(); }
   }
@@ -6689,6 +6726,139 @@ ${ASCII_ART_JS}
       ]),
     );
   });
+
+  // ---------- 管理タブ：トークンの追加申請（2026-12-01追加） ----------
+  // 理由は利用者の入力なので、textContentで描画する（appendRow）。
+  const BUDGET_REQUEST_STATUS = { pending: "未処理", approved: "承認済み", rejected: "却下" };
+  async function loadBudgetRequests() {
+    const tbody = $("budgetRequestsTable").querySelector("tbody");
+    tbody.innerHTML = "<tr><td colspan=7>読み込み中…</td></tr>";
+    try {
+      const data = await api("/admin/budget-requests/list", { status: $("budgetRequestStatus").value || undefined, limit: 200 });
+      setCountBadge(document.querySelector('.admin-subnav button[data-subtab="users"]'), data.pending || 0, "未処理のトークン追加申請");
+      tbody.innerHTML = "";
+      if (data.requests.length === 0) { tbody.innerHTML = "<tr><td colspan=7>申請はありません</td></tr>"; return; }
+      data.requests.forEach((r) => {
+        const status = BUDGET_REQUEST_STATUS[r.status] || r.status;
+        const decided = r.status === "approved" && r.decidedAmount ? "（" + Number(r.decidedAmount).toLocaleString() + "）" : "";
+        const tr = appendRow(tbody, [
+          new Date(r.createdAt * 1000).toLocaleString(),
+          r.displayName || r.userId.slice(0, 8),
+          r.budgetType === "claude" ? "Claude" : "RAG",
+          Number(r.amount).toLocaleString(),
+          r.reason || "-",
+          status + decided + (r.adminNote ? " / " + r.adminNote : ""),
+          "",
+        ]);
+        if (r.status !== "pending") return;
+        const cell = tr.lastChild;
+        const approve = modalButton("承認", "primary", () => decideBudgetRequest(r, true));
+        const reject = modalButton("却下", "", () => decideBudgetRequest(r, false));
+        cell.appendChild(approve);
+        cell.appendChild(reject);
+      });
+    } catch (err) {
+      tbody.innerHTML = "<tr><td colspan=7>取得に失敗しました: " + esc(err.message) + "</td></tr>";
+    }
+  }
+  async function decideBudgetRequest(r, approve) {
+    let amount = r.amount;
+    if (approve) {
+      const input = prompt("戻すトークン数（申請は " + Number(r.amount).toLocaleString() + "）", String(r.amount));
+      if (input === null) return;
+      amount = Number(input.replace(/,/g, ""));
+      if (!Number.isFinite(amount) || amount <= 0) { showToast("数を入れてください", "error"); return; }
+    } else if (!confirm((r.displayName || r.userId.slice(0, 8)) + " の申請を却下しますか？")) {
+      return;
+    }
+    try {
+      await api("/admin/budget-requests/decide", { requestId: r.id, approve, amount });
+      showToast(approve ? "承認しました（使用量を戻しました）" : "却下しました", "success");
+      loadBudgetRequests();
+      if (approve) loadKeys();
+    } catch (err) {
+      showToast("処理に失敗しました: " + err.message, "error");
+    }
+  }
+  $("refreshBudgetRequests").addEventListener("click", loadBudgetRequests);
+  $("budgetRequestStatus").addEventListener("change", loadBudgetRequests);
+
+  // ---------- 管理タブ：生成したチュートリアル（2026-12-01追加） ----------
+  // 本文は利用者の環境で生成されたものなので、HTMLとして解釈させない（textContentの pre で出す）。
+  const SOURCE_MODE_LABEL = { testgeometry: "テストジオメトリ", auto: "おまかせ", model: "指定したモデル" };
+  async function loadTutorialRecords() {
+    const tbody = $("tutorialRecordsTable").querySelector("tbody");
+    tbody.innerHTML = "<tr><td colspan=8>読み込み中…</td></tr>";
+    try {
+      const data = await api("/admin/tutorial-records/list", {
+        days: Number($("tutorialRecordDays").value) || 90,
+        q: $("tutorialRecordQuery").value.trim() || undefined,
+        user: $("tutorialRecordUser").value.trim() || undefined,
+        limit: 200,
+      });
+      tbody.innerHTML = "";
+      if (data.records.length === 0) { tbody.innerHTML = "<tr><td colspan=8>保存されたチュートリアルはありません</td></tr>"; return; }
+      data.records.forEach((r) => {
+        const m = r.metrics || {};
+        const cost = m.cost_usd != null ? "$" + Number(m.cost_usd).toFixed(3) : "-";
+        const iters = m.iterations != null ? " / " + m.iterations + "回" : "";
+        const tr = appendRow(tbody, [
+          new Date(r.updatedAt * 1000).toLocaleString(),
+          r.displayName || r.userId.slice(0, 8),
+          (r.completed ? "" : "（途中）") + (r.title || r.topic || r.tutorialKey),
+          (r.level || "-") + " / " + (SOURCE_MODE_LABEL[r.sourceMode] || "-"),
+          r.model || "-",
+          cost + iters,
+          Number(r.chars || 0).toLocaleString(),
+          "",
+        ]);
+        tr.children[2].title = (r.topic ? "トピック: " + r.topic : "") + (r.requirements ? String.fromCharCode(10) + "生成条件: " + r.requirements : "");
+        tr.lastChild.appendChild(modalButton("読む", "", () => openTutorialRecord(r.id)));
+      });
+    } catch (err) {
+      tbody.innerHTML = "<tr><td colspan=8>取得に失敗しました: " + esc(err.message) + "</td></tr>";
+    }
+  }
+  async function openTutorialRecord(id) {
+    const modal = openModal({ title: "読み込み中…", wide: true });
+    try {
+      const data = await api("/admin/tutorial-records/get", { id });
+      const r = data.record;
+      modal.setTitle(r.title || r.topic || r.tutorialKey);
+      const NL = String.fromCharCode(10);
+      const meta = [
+        "ユーザー: " + (r.displayName || r.userId.slice(0, 8)) + "　保存: " + new Date(r.updatedAt * 1000).toLocaleString(),
+        "トピック: " + (r.topic || "-"),
+        "生成条件: " + (r.requirements || "-"),
+        "レベル: " + (r.level || "-") + "　元にする形: " + (SOURCE_MODE_LABEL[r.sourceMode] || "-") + "　モデル: " + (r.model || "-") + "　Houdini: " + (r.houdiniVersion || "-"),
+        "指標: " + (feedbackMetricsText(r.metrics || {}) || "-") + (r.completed ? "" : "　（最後まで終わっていない生成）"),
+      ].join(NL);
+      modal.setSubtitle("");
+      const head = mk("pre", "hint", meta);
+      head.style.whiteSpace = "pre-wrap";
+      const body = mk("pre", "", r.markdown || "");
+      body.style.whiteSpace = "pre-wrap";
+      body.style.maxHeight = "60vh";
+      body.style.overflow = "auto";
+      modal.body.appendChild(head);
+      modal.body.appendChild(body);
+      modal.footer.appendChild(modalButton("Markdownを保存", "", () => {
+        const blob = new Blob([r.markdown || ""], { type: "text/markdown" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = (r.tutorialKey || "tutorial").replace(/[^A-Za-z0-9_.-]+/g, "_") + ".md";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }));
+      modal.footer.appendChild(modalButton("閉じる", "", () => modal.close()));
+    } catch (err) {
+      modal.setTitle("取得に失敗しました");
+      modal.body.appendChild(mk("p", "hint", err.message));
+    }
+  }
+  $("refreshTutorialRecords").addEventListener("click", loadTutorialRecords);
+  $("tutorialRecordDays").addEventListener("change", loadTutorialRecords);
 
   // ---------- 管理タブ：設定バックアップ ----------
   $("backupExportBtn").addEventListener("click", async () => {

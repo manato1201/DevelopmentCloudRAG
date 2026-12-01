@@ -18,6 +18,7 @@ import rag_client as rc  # noqa: E402
 
 
 class TutorialExplanationStyleTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_every_level_has_its_own_explanation_style(self):
         self.assertEqual(set(ld.EXPLANATION_STYLE), {"basic", "applied", "advanced"})
         styles = [ld.explanation_style(level) for level in ("basic", "applied", "advanced")]
@@ -28,6 +29,7 @@ class TutorialExplanationStyleTest(unittest.TestCase):
         self.assertIn("トレードオフ", styles[2])
         self.assertEqual(ld.explanation_style("unknown"), styles[0], "unknown level falls back to basic")
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_explanation_gets_harder_as_levels_rise(self):
         basic, applied, advanced = (ld.EXPLANATION_STYLE[k] for k in ("basic", "applied", "advanced"))
         # 2026-11-01: 一段引き上げ。basic: 基本用語は説明しない・新しい専門用語だけ一言 / applied: 専門用語のまま・設計判断 /

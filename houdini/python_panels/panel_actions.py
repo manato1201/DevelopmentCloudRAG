@@ -1,7 +1,8 @@
 """
 panel_actions.py — パネルで共通に使う「アイコン 1 つ = 操作 1 つ」の部品（PySide6）
 
-  ui_scale()          … 画面の拡大率（96dpi を 1.0）。4K・拡大表示でも、文字と部品の大きさを揃えるために使う。
+  ui_scale()          … 画面の拡大率（1.0 = 100%）。Houdini の中では Houdini の UI の倍率。文字と部品の大きさを揃えるために使う。
+  font_factor()       … pt に掛ける倍率（dpi の分を打ち消して ui_scale を掛ける）。
   px(n)               … 96dpi での n ピクセルを、いまの拡大率に直した整数。
   pt_qss(qss)         … スタイルシートの font-size:Npx を、font-size:Mpt に直す（pt は OS の拡大に追従する）。
   normalize_fonts(w)  … ウィジェット以下のスタイルシートの px フォントを pt に揃える（パネルを作ったあとに 1 回呼ぶ）。
@@ -12,8 +13,10 @@ panel_actions.py — パネルで共通に使う「アイコン 1 つ = 操作 1
   action_button(...)  … アイコンだけのボタン（QToolButton）。名前はツールチップと読み上げ用の名前に出す。
   Speaker             … 読み上げ（QtTextToSpeech）。無い環境では available=False で、ボタンを出さない。
 
-実機の Houdini は Qt の高解像度対応を使わないことがあり、px 指定は画面の大きさに追従せず、pt 指定は追従する。
-その混在が「解像度で文字や画面の縮尺が変わる」原因なので、フォントは pt に、部品の寸法は px(n) に揃える。
+実機の Houdini は Qt の高解像度対応を切り（QT_ENABLE_HIGHDPI_SCALING=0、logicalDpi は 96 のまま）、
+自分の UI の倍率（HOUDINI_UISCALE。Windows の拡大率から決まる）で、Houdini 自身の文字と部品を大きくする。
+パネルが dpi だけを見ると、Houdini の画面だけ大きくなってパネルが取り残される（2026-12-01、表示サイズで縮尺が変わりすぎる）。
+そこで、倍率は Houdini の hou.ui.scaledSize を第一にし（Houdini の外では dpi）、部品の寸法 px(n) と文字の pt の両方に同じ倍率を掛ける。
 """
 
 from __future__ import annotations
@@ -66,15 +69,44 @@ COLOR_ACTIVE = {"thumbUp": "#4ade80", "thumbDown": "#f87171", "bookmark": "#fbbf
 _PX_FONT = re.compile(r"font-size\s*:\s*(\d+(?:\.\d+)?)px")
 
 
-def ui_scale() -> float:
-    """画面の拡大率。96dpi を 1.0 とする(4K・150% 表示なら 1.5〜2.0)。取れないときは 1.0。"""
+UI_SCALE_MIN = 0.75
+UI_SCALE_MAX = 2.5
+
+
+def _houdini_scale() -> float | None:
+    """Houdini の UI の倍率（HOUDINI_UISCALE / 100）。Houdini の外や、画面の無い hython では None。"""
+    try:
+        import hou  # type: ignore[import-not-found]
+
+        if not hou.isUIAvailable():
+            return None
+        return hou.ui.scaledSize(1000) / 1000.0
+    except Exception:  # noqa: BLE001 -- Houdini の外
+        return None
+
+
+def _logical_dpi() -> float:
     try:
         screen = QGuiApplication.primaryScreen()
-        if screen is None:
-            return 1.0
-        return min(3.0, max(1.0, screen.logicalDotsPerInch() / 96.0))
-    except Exception:
-        return 1.0
+        return float(screen.logicalDotsPerInch()) if screen is not None else 96.0
+    except Exception:  # noqa: BLE001
+        return 96.0
+
+
+def ui_scale() -> float:
+    """画面の拡大率（1.0 = 100%）。Houdini の中では Houdini の UI の倍率、外では dpi / 96。
+    極端な値で崩れないように UI_SCALE_MIN〜UI_SCALE_MAX に収める。"""
+    scale = _houdini_scale()
+    if scale is None or scale <= 0:
+        scale = _logical_dpi() / 96.0
+    return min(UI_SCALE_MAX, max(UI_SCALE_MIN, scale))
+
+
+def font_factor() -> float:
+    """pt に掛ける倍率。Qt は pt を logicalDpi で px にするので、dpi の分を打ち消してから ui_scale を掛ける。
+    これで、文字は「100% のときの大きさ × ui_scale」になり、部品の px(n) と同じ比率で大きくなる。"""
+    dpi = _logical_dpi()
+    return ui_scale() * (96.0 / dpi if dpi > 0 else 1.0)
 
 
 def px(n: float) -> int:
@@ -116,7 +148,7 @@ def set_text_scale(value: float) -> None:
 
 def pt_qss(qss: str) -> str:
     """font-size:Npx を font-size:Mpt に直す(96dpi では 1px = 0.75pt)。pt は OS の拡大に追従する。文字の倍率（text_scale）も掛ける。"""
-    scale = text_scale()
+    scale = text_scale() * font_factor()
     return _PX_FONT.sub(lambda m: "font-size:%.1fpt" % (float(m.group(1)) * 0.75 * scale), qss)
 
 
@@ -148,7 +180,7 @@ def type_qss(role: str, color: str = "") -> str:
     """役割（heading / body / caption / code）の文字の大きさを、スタイルシートの断片にする。color を渡せば文字色も付ける。"""
     if role not in TYPE_SCALE:
         raise KeyError(f"unknown type role: {role}")
-    qss = f"font-size:{TYPE_SCALE[role] * text_scale():.1f}pt;{_TYPE_EXTRA.get(role, '')}"
+    qss = f"font-size:{TYPE_SCALE[role] * text_scale() * font_factor():.1f}pt;{_TYPE_EXTRA.get(role, '')}"
     return qss + (f"color:{color};" if color else "")
 
 
@@ -157,7 +189,7 @@ def type_font(role: str) -> QFont:
     if role not in TYPE_SCALE:
         raise KeyError(f"unknown type role: {role}")
     font = QFont()
-    font.setPointSizeF(TYPE_SCALE[role] * text_scale())
+    font.setPointSizeF(TYPE_SCALE[role] * text_scale() * font_factor())
     if role == "heading":
         font.setBold(True)
     if role == "code":

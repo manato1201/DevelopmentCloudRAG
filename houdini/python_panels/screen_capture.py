@@ -2492,6 +2492,85 @@ def capture_parameter_screen(
     return ""
 
 
+_CHROME_PREFS = ("showparmdialogmax", "showmenu")
+
+
+class editor_chrome_hidden:  # noqa: N801 -- with 文で使う
+    """撮るあいだだけ、ネットワークエディタの「最大化したときのパラメータの小窓」（showparmdialogmax）と、メニューの帯（showmenu）を隠す。
+    終わったら、元の値に戻す（2026-12-01。Reference の実画面の撮影で、小窓が右上に重なって写った）。読めない・書けない版では、何もしない。"""
+
+    def __init__(self, editor) -> None:
+        self._editor = editor
+        self._saved: dict = {}
+
+    def __enter__(self):
+        for key in _CHROME_PREFS:
+            try:
+                self._saved[key] = self._editor.getPref(key)
+                self._editor.setPref(key, "0")
+            except Exception:  # noqa: BLE001
+                continue
+        return self
+
+    def __exit__(self, *_exc) -> bool:
+        for key, value in self._saved.items():
+            try:
+                self._editor.setPref(key, value)
+            except Exception:  # noqa: BLE001
+                continue
+        return False
+
+
+def network_content_rect(width: int, height: int, pixel, top_skip: float = 0.08, threshold: int = 60) -> tuple[int, int, int, int] | None:
+    """背景（左下の画素の色）と違う画素の範囲 (x0, y0, x1, y1)。上の帯（道筋・メニュー）は、top_skip の割合だけ除く。
+    pixel(x, y) は (r, g, b)。何も無ければ None。Qt に依存しない（テストできる）。"""
+    bg = pixel(2, height - 3)
+    xs: list[int] = []
+    ys: list[int] = []
+    for y in range(int(height * top_skip), height):
+        for x in range(width):
+            r, g, b = pixel(x, y)
+            if max(abs(r - bg[0]), abs(g - bg[1]), abs(b - bg[2])) > threshold:
+                xs.append(x)
+                ys.append(y)
+    if not xs:
+        return None
+    return min(xs), min(ys), max(xs) + 1, max(ys) + 1
+
+
+def crop_network_for_video(src: Path, dst: Path, log_path: Path | None = None, max_fill: float = 0.85) -> bool:
+    """実画面のネットワークの画像を、ノードのある範囲に切り詰めて、動画用に保存する（2026-12-01）。
+    実画面は、ペイン全体を撮るため、ノードが小さく、動画では名前が読めなかった（そのため、描いた図を使っていた）。
+    切り詰めても、ペインのほぼ全体（縦横とも max_fill 以上）に広がっているときは、名前が小さいままなので、False（描いた図を使う）。"""
+    try:
+        from PySide6.QtCore import Qt as QtNamespace
+        from PySide6.QtGui import QImage
+
+        image = QImage(str(src))
+        if image.isNull():
+            return False
+        small = image.scaledToWidth(320, QtNamespace.FastTransformation)
+        rect = network_content_rect(small.width(), small.height(), lambda x, y: small.pixelColor(x, y).getRgb()[:3])
+        if rect is None:
+            return False
+        k = image.width() / small.width()
+        x0, y0, x1, y1 = (int(v * k) for v in rect)
+        if (x1 - x0) >= image.width() * max_fill and (y1 - y0) >= image.height() * max_fill:
+            _log("network crop for video: the nodes fill the pane; the drawn diagram is used instead", log_path)
+            return False
+        pad = 28
+        x0, y0 = max(0, x0 - pad), max(0, y0 - pad)
+        x1, y1 = min(image.width(), x1 + pad + 150), min(image.height(), y1 + pad)  # 名前は、ノードの右に出る
+        cropped = image.copy(x0, y0, x1 - x0, y1 - y0)
+        ok = bool(cropped.save(str(dst), "PNG"))
+        if ok:
+            _log(f"network crop for video: {cropped.width()}x{cropped.height()} (real screen)", log_path)
+        return ok
+    except Exception as exc:  # noqa: BLE001
+        _log(f"network crop for video failed: {exc!r}", log_path)
+        return False
+
+
 def capture_network_editor(
     output_path: Path,
     width: int = 1280,
@@ -2527,7 +2606,7 @@ def capture_network_editor(
     if network_editor is not None:
         try:
             # 狭いペインは、撮るあいだだけ最大化する（広い実画面を撮る。描き直した図は、実画面が撮れないときだけ）。注目ノードに合わせるのは、広げたあと。
-            with maximized_if_narrow(network_editor, log_path):
+            with maximized_if_narrow(network_editor, log_path), editor_chrome_hidden(network_editor):
                 # 注目ノードと前後を、読める大きさで映す（focus_network_on は、注目ノードを知らずに全体を映していた）。
                 if focus_path and container_path:
                     try:

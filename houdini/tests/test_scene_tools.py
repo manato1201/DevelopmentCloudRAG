@@ -363,6 +363,7 @@ class PressButtonTest(unittest.TestCase):
 
 
 class CacheSectionTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_prompt_only_mentions_press_button_when_there_is_a_real_folder(self) -> None:
         try:
             import tutorial_agent

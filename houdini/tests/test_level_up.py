@@ -38,6 +38,7 @@ class LessonPathTest(unittest.TestCase):
 
 
 class PlanPromptTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_plan_prompt_differs_per_level_and_names_no_beginner(self):
         prompts = {level: ld.plan_system_prompt(level) for level in LEVELS}
         self.assertEqual(len(set(prompts.values())), 3)
@@ -95,6 +96,7 @@ class DecisionsTest(unittest.TestCase):
 
 
 class VideoSystemPromptTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_prompt_differs_per_level_and_is_not_beginner_only(self):
         prompts = {level: vs.system_prompt(level) for level in LEVELS}
         self.assertEqual(len(set(prompts.values())), 3)

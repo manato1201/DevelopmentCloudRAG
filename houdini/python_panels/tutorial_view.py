@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QGraphicsSimpleTextItem,
     QGraphicsView,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -247,6 +248,22 @@ class FeedbackUploadWorker(QThread):
             else:
                 message += "（未送信として残しました。次にパネルを開いたとき、自動で再送します）"
         self.finished_with.emit(ok, message)
+
+
+class CloudCallWorker(QThread):
+    """Cloudflare への小さな送信（トークンの追加申請・生成の記録。2026-12-01）を、UI を止めずに行う。fn は (成功したか, 文) を返す。"""
+    finished_with = Signal(bool, str)
+
+    def __init__(self, fn, *args, **kwargs) -> None:
+        super().__init__()
+        self._fn, self._args, self._kwargs = fn, args, kwargs
+
+    def run(self) -> None:
+        try:
+            ok, message = self._fn(*self._args, **self._kwargs)
+        except Exception as exc:  # noqa: BLE001 -- 送れなくても、パネルを止めない
+            ok, message = False, str(exc)
+        self.finished_with.emit(bool(ok), str(message))
 
 
 class FeedbackResendWorker(QThread):
@@ -540,6 +557,26 @@ def friendly_progress(text: str) -> str:
     return text if len(text) <= 60 else text[:59] + "…"
 
 
+SOURCE_CHOICES: tuple[tuple[str, str, str], ...] = (
+    ("testgeometry", "テストジオメトリ", "Houdini 付属の Test Geometry（Rubber Toy・Pig Head・Squab・Crag・Shader Ball など）から、題材に合うものを使います"),
+    ("auto", "おまかせ", "トピックと生成条件に合わせて、元にする形を AI が決めます（作る・Test Geometry・読み込みのどれでも）"),
+    ("model", "指定したモデル", "選んだモデル（fbx / glb / usd / obj / bgeo / abc）を読み込んで使います。まだ選んでいなければ、ファイルを選びます"),
+)
+
+
+def with_source_requirement(requirements: str, mode: str, model_path: str = "") -> str:
+    """元にする形（2026-12-01）を、生成条件（必須）に足す。おまかせは、何も足さない（トピック・条件から決める、従来どおり）。"""
+    text = (requirements or "").strip()
+    if mode == "testgeometry":
+        line = ("元にする形は、Houdini 付属の Test Geometry SOP（Tab メニューの「Test Geometry」: Rubber Toy・Pig Head・Squab・Crag・"
+                "Shader Ball など）から、題材に合うものを 1 つ選んで使う。形をいちから作る手順は入れない")
+    elif mode == "model" and model_path:
+        line = f"元にする形は、指定したモデル（{Path(model_path).name}）を読み込んで使う。別の形に置き換えない"
+    else:
+        return text
+    return f"{text}\n{line}" if text else line
+
+
 class TutorialGeneratePanel(QWidget):
     """
     チュートリアル生成タブ。
@@ -673,6 +710,38 @@ class TutorialGeneratePanel(QWidget):
         level_row.addWidget(self._level_combo)
         level_row.addStretch()
         layout.addLayout(level_row)
+
+        # 元にする形（2026-12-01）: テストジオメトリ ／ おまかせ（トピック・条件から決める）／ 指定したモデル
+        source_row = QHBoxLayout()
+        source_row.setSpacing(px(6))
+        source_label = QLabel("元にする形")
+        source_label.setStyleSheet(type_qss("heading", COLOR_TEXT))
+        source_row.addWidget(source_label)
+        self._source_group = QButtonGroup(self)
+        self._source_group.setExclusive(True)
+        self._source_buttons: dict[str, QPushButton] = {}
+        # 副ボタン（button_qss("secondary")）は空のスタイルで、:checked だけ書くと Houdini の見た目では選んだものが平らに消える。
+        # 選択の切り替えなので、ふだん・押せる・選んだ の 3 つを明示する。
+        source_qss = (
+            f"QPushButton{{background:#334155;color:#e2e8f0;border:1px solid #475569;"
+            f"padding:{px(4)}px {px(12)}px;border-radius:{px(4)}px;}}"
+            "QPushButton:hover{background:#475569;}"
+            "QPushButton:checked{background:#1d4ed8;color:#ffffff;border-color:#60a5fa;font-weight:bold;}"
+        )
+        for key, text, tip in SOURCE_CHOICES:
+            button = QPushButton(text)
+            button.setCheckable(True)
+            button.setToolTip(tip)
+            button.setStyleSheet(source_qss)
+            self._source_group.addButton(button)
+            self._source_buttons[key] = button
+            source_row.addWidget(button)
+            button.clicked.connect(lambda _c=False, k=key: self._on_source_clicked(k))
+        source_row.addStretch()
+        layout.addLayout(source_row)
+        self._source_mode = "auto"
+        saved_source = str(ui_state_get("tutorial_source", "auto") or "auto")
+        self._set_source(saved_source if saved_source in self._source_buttons and saved_source != "model" else "auto")
         self._chain_checkbox = QCheckBox("3段階まとめて生成（自動保存）")
         self._chain_checkbox.setToolTip(
             "オンにすると同一トピックでbasic→applied→advancedを順に生成し、"
@@ -706,10 +775,26 @@ class TutorialGeneratePanel(QWidget):
         adv_layout.setContentsMargins(px(14), px(2), 0, px(4))
         adv_layout.setSpacing(px(4))
 
+        # 2026-12-01: 参考画像と対象モデルを、それぞれ枠に入れ、選んだ画像の縮小表示と、選んだモデルの名前・種類・場所を出す
+        #（以前は、ファイル名の文字だけで、何を選んだか分かりにくかった）
+        def _card(title: str, note: str) -> tuple[QFrame, QVBoxLayout]:
+            frame = QFrame()
+            frame.setObjectName("advCard")
+            frame.setStyleSheet("QFrame#advCard{border:1px solid #334155;border-radius:%dpx;}" % px(6))
+            box = QVBoxLayout(frame)
+            box.setContentsMargins(px(8), px(6), px(8), px(6))
+            box.setSpacing(px(4))
+            head = QLabel(title)
+            head.setStyleSheet(type_qss("heading", COLOR_TEXT))
+            box.addWidget(head)
+            sub = token_usage.fit_label(QLabel(note))
+            sub.setStyleSheet(type_qss("caption", COLOR_MUTED))
+            box.addWidget(sub)
+            return frame, box
+
         self._reference_paths: list[str] = []
-        ref_caption = QLabel("参考画像")
-        ref_caption.setStyleSheet(type_qss("caption", COLOR_MUTED))
-        adv_layout.addWidget(ref_caption)
+        ref_card, ref_box = _card("参考画像（最大 4 枚）", "完成のイメージに近い画像（スクリーンショット・写真・ラフ）を添えると、テキスト＋画像で生成します")
+        adv_layout.addWidget(ref_card)
         ref_row = QHBoxLayout()
         ref_row.setSpacing(px(6))
         self._ref_add_btn = QPushButton("画像を選ぶ…")
@@ -725,15 +810,20 @@ class TutorialGeneratePanel(QWidget):
         ref_row.addWidget(self._ref_paste_btn)
         ref_row.addWidget(self._ref_clear_btn)
         ref_row.addStretch()
-        adv_layout.addLayout(ref_row)
+        ref_box.addLayout(ref_row)
+        self._ref_thumbs_widget = QWidget()  # 選んだ画像の縮小表示（押すと、元の大きさで開く）
+        self._ref_thumbs = QHBoxLayout(self._ref_thumbs_widget)
+        self._ref_thumbs.setContentsMargins(0, 0, 0, 0)
+        self._ref_thumbs.setSpacing(px(6))
+        ref_box.addWidget(self._ref_thumbs_widget)
         self._ref_label = token_usage.fit_label(QLabel(""))
         self._ref_label.setStyleSheet(type_qss("caption", COLOR_ACCENT))
-        adv_layout.addWidget(self._ref_label)
+        ref_box.addWidget(self._ref_label)
 
         self._target_model_path: str = ""
-        model_caption = QLabel("対象モデル")
-        model_caption.setStyleSheet(type_qss("caption", COLOR_MUTED))
-        adv_layout.addWidget(model_caption)
+        model_card, model_box = _card("対象モデル（アニメーション・リギング用）",
+                                      "fbx / glb / gltf / usd / obj / bgeo / abc。読み取りだけで、元のファイルは書き換えません")
+        adv_layout.addWidget(model_card)
         model_row = QHBoxLayout()
         model_row.setSpacing(px(6))
         self._model_pick_btn = QPushButton("モデルを選ぶ…")
@@ -748,10 +838,10 @@ class TutorialGeneratePanel(QWidget):
         model_row.addWidget(self._model_pick_btn)
         model_row.addWidget(self._model_clear_btn)
         model_row.addStretch()
-        adv_layout.addLayout(model_row)
+        model_box.addLayout(model_row)
         self._model_label = token_usage.fit_label(QLabel(""))
         self._model_label.setStyleSheet(type_qss("caption", COLOR_ACCENT))
-        adv_layout.addWidget(self._model_label)
+        model_box.addWidget(self._model_label)
 
         self._advanced_box = CollapsibleBox(
             self._ADVANCED_TITLE, advanced, collapsed=True, state_key="tutorial_generate_advanced", left_align=True
@@ -795,6 +885,14 @@ class TutorialGeneratePanel(QWidget):
         # 累積トークン消費量ゲージ（小さく左に置き、文字を右に並べる）
         self._usage_widget = token_usage.TokenUsageWidget(compact=True)
         card_layout.addWidget(self._usage_widget)
+        # トークンの追加申請（2026-12-01）。予算を使い切ったとき（生成が予算切れで止まった・残りが 0）だけ出す
+        self._budget_request_btn = QPushButton("トークンの追加を申請")
+        self._budget_request_btn.setToolTip("管理者に、Claude トークンの追加を申請します。承認されると、使える量が戻ります")
+        self._budget_request_btn.setStyleSheet(button_qss("primary"))
+        self._budget_request_btn.clicked.connect(self._on_request_budget)
+        self._budget_request_btn.setVisible(False)
+        card_layout.addWidget(self._budget_request_btn, 0, Qt.AlignLeft)
+        self._cloud_workers: list = []
         self._refresh_usage()
         layout.addWidget(card)
 
@@ -848,6 +946,9 @@ class TutorialGeneratePanel(QWidget):
         splitter.addWidget(preview_box)
         splitter.setSizes([px(130), px(340)])
         layout.addWidget(splitter, stretch=1)
+        self._results_splitter = splitter
+        self._preview_box = preview_box
+        self._developer = True  # 設定者（管理者）か。set_developer_view が決める。利用者には、進行ログ・プレビュー・保存・破棄を出さない
 
         # ── 5. 結果の操作: 保存（主）・破棄（危険）→ 評価 → 動画 → 後片付け（危険）────
         btn_row = QHBoxLayout()
@@ -975,6 +1076,72 @@ class TutorialGeneratePanel(QWidget):
     def _refresh_usage(self) -> None:
         bridge_dir = self._cfg_getter().get("local_bridge_dir", "")
         self._usage_widget.refresh(bridge_dir)
+        quota = token_usage.load_cached_server_quota(bridge_dir) if bridge_dir else None
+        if quota and quota.get("balance") is not None and quota.get("capacity"):
+            self._show_budget_request(int(quota["balance"]) <= 0)
+
+    # ── トークンの追加申請（2026-12-01）─────────────────────────────────────────────
+
+    def _show_budget_request(self, visible: bool) -> None:
+        button = getattr(self, "_budget_request_btn", None)
+        if button is not None and self._cfg_getter().get("mode", "cloudflare") == "cloudflare":
+            button.setVisible(bool(visible))
+
+    def _run_cloud(self, fn, *args, on_done=None, **kwargs) -> None:
+        worker = CloudCallWorker(fn, *args, **kwargs)
+        self._cloud_workers.append(worker)
+
+        def finished(ok: bool, message: str) -> None:
+            if worker in self._cloud_workers:
+                self._cloud_workers.remove(worker)
+            if on_done is not None:
+                on_done(ok, message)
+
+        worker.finished_with.connect(finished)
+        worker.start()
+
+    def _on_request_budget(self) -> None:
+        import cloud_records
+
+        cfg = self._cfg_getter()
+        reason, ok = QInputDialog.getText(
+            self, "トークンの追加を申請",
+            "管理者に、Claude トークンの追加を申請します。\n理由（任意。例: 課題の途中で切れた・作り直したい）:",
+        )
+        if not ok:
+            return
+        self._budget_request_btn.setEnabled(False)
+        self._status.setText("トークンの追加を申請しています…")
+
+        def done(sent: bool, message: str) -> None:
+            self._budget_request_btn.setEnabled(True)
+            self._status.setText(message)
+            if sent:
+                self._budget_request_btn.setText("申請しました（もう一度送ると書き換え）")
+
+        self._run_cloud(cloud_records.request_budget, cfg.get("cf_url", ""), cfg.get("cf_api_key", ""), "claude", None, reason, on_done=done)
+
+    # ── 生成の記録を Cloudflare へ（2026-12-01）──────────────────────────────────────
+
+    def _upload_record(self, md_path: Path, result) -> None:
+        """保存したチュートリアルを、管理画面で読めるように送る（ベストエフォート。送れなくても保存は済んでいる）。"""
+        cfg = self._cfg_getter()
+        if cfg.get("mode", "cloudflare") != "cloudflare" or not cfg.get("cf_url") or not cfg.get("cf_api_key"):
+            return
+        import cloud_records
+
+        context = getattr(self, "_gen_context", {}) or {}
+        payload = cloud_records.build_record_payload(
+            md_path,
+            topic=context.get("topic", ""),
+            requirements=context.get("requirements", ""),
+            source_mode=context.get("source_mode", ""),
+            level=str(getattr(result, "level", "") or ""),
+            completed=bool(getattr(result, "completed", True)),
+        )
+        if payload is None:
+            return
+        self._run_cloud(cloud_records.upload_record, cfg["cf_url"], cfg["cf_api_key"], payload)
 
     # ── 生成 ────────────────────────────────────────────────────────────────────
 
@@ -986,13 +1153,45 @@ class TutorialGeneratePanel(QWidget):
 
     def _refresh_reference_label(self) -> None:
         if not self._reference_paths:
-            self._ref_label.setText("参考画像: なし（テキストだけで生成します）")
+            self._ref_label.setText("選んでいません（テキストだけで生成します）")
             self._ref_label.setToolTip("")
         else:
             names = ", ".join(Path(p).name for p in self._reference_paths)
-            self._ref_label.setText(f"参考画像 {len(self._reference_paths)}枚: {names}（テキスト＋画像で生成します）")
+            self._ref_label.setText(f"{len(self._reference_paths)} 枚: {names}（テキスト＋画像で生成します）")
             self._ref_label.setToolTip("\n".join(self._reference_paths))
+        self._refresh_reference_thumbs()
         self._refresh_advanced_title()
+
+    THUMB_SIZE = 72
+
+    def _refresh_reference_thumbs(self) -> None:
+        """選んだ参考画像を、縮小して並べる（押すと、元の大きさで開く。2026-12-01）。"""
+        layout = getattr(self, "_ref_thumbs", None)
+        if layout is None:
+            return
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+        from PySide6.QtGui import QPixmap
+
+        for path in self._reference_paths:
+            label = QLabel()
+            image = QPixmap(path)
+            if image.isNull():
+                label.setText(Path(path).name)
+            else:
+                label.setPixmap(image.scaled(px(self.THUMB_SIZE), px(self.THUMB_SIZE), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            label.setToolTip(f"{path}\n（押すと、元の大きさで開きます）")
+            label.setCursor(Qt.PointingHandCursor)
+            label.setStyleSheet("QLabel{border:1px solid #475569;border-radius:%dpx;padding:%dpx;}" % (px(4), px(2)))
+            label.mousePressEvent = (lambda _e, p=path: QDesktopServices.openUrl(QUrl.fromLocalFile(p)))  # type: ignore[method-assign]
+            layout.addWidget(label)
+        layout.addStretch()
+        self._ref_thumbs_widget.setVisible(bool(self._reference_paths))
 
     def _add_reference_paths(self, paths: list[str]) -> None:
         from tutorial_agent import MAX_REFERENCE_IMAGES
@@ -1008,12 +1207,40 @@ class TutorialGeneratePanel(QWidget):
 
     def _refresh_model_label(self) -> None:
         if not self._target_model_path:
-            self._model_label.setText("対象モデル: なし（アニメーション・リギングで使うモデルを選べます）")
+            self._model_label.setText("選んでいません（モデルを使わずに生成します）")
             self._model_label.setToolTip("")
         else:
-            self._model_label.setText(f"対象モデル: {Path(self._target_model_path).name}（このモデルを使って生成します）")
+            path = Path(self._target_model_path)
+            try:
+                size = f"、{path.stat().st_size / 1024 / 1024:.1f} MB"
+            except OSError:
+                size = "（ファイルが見つかりません）"
+            self._model_label.setText(f"選んだモデル: {path.name}（{path.suffix.lstrip('.').upper() or '形式不明'}{size}）"
+                                      f"　場所: {path.parent}　→ このモデルを読み込んで生成します")
             self._model_label.setToolTip(self._target_model_path)
         self._refresh_advanced_title()
+
+    # ── 元にする形 ──────────────────────────────────────────────────────────────
+
+    def _effective_model(self) -> str:
+        """生成に渡すモデル。「指定したモデル」を選んでいるときだけ（ほかの形を選んだら、モデルは使わない）。"""
+        return self._target_model_path if getattr(self, "_source_mode", "auto") == "model" else ""
+
+    def _set_source(self, mode: str) -> None:
+        mode = mode if mode in self._source_buttons else "auto"
+        self._source_mode = mode
+        self._source_buttons[mode].setChecked(True)
+        if mode != "model":
+            ui_state_set("tutorial_source", mode)
+
+    def _on_source_clicked(self, mode: str) -> None:
+        """元にする形を選ぶ。「指定したモデル」で、まだモデルを選んでいなければ、ファイルを選ぶ（選ばなければ、おまかせに戻す）。"""
+        if mode == "model" and not self._target_model_path:
+            self._on_pick_target_model()
+            if not self._target_model_path:
+                self._set_source("auto")
+                return
+        self._set_source(mode)
 
     def _on_pick_target_model(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -1023,10 +1250,14 @@ class TutorialGeneratePanel(QWidget):
         if path:
             self._target_model_path = path
             self._refresh_model_label()
+            if getattr(self, "_source_buttons", None):
+                self._set_source("model")  # モデルを選んだら、元にする形も「指定したモデル」にする
 
     def _on_clear_target_model(self) -> None:
         self._target_model_path = ""
         self._refresh_model_label()
+        if getattr(self, "_source_mode", "auto") == "model":
+            self._set_source("auto")
 
     def _on_add_reference_images(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(
@@ -1069,6 +1300,8 @@ class TutorialGeneratePanel(QWidget):
             return
         followup = requirements_override is not None
         requirements = requirements_override if followup else self._requirements_edit.toPlainText().strip()
+        requirements = with_source_requirement(requirements, self._source_mode, self._effective_model())  # 元にする形（2026-12-01）
+        self._gen_context = {"topic": topic, "requirements": requirements, "source_mode": self._source_mode}
 
         cfg = self._cfg_getter()
         try:
@@ -1102,7 +1335,7 @@ class TutorialGeneratePanel(QWidget):
                 "rag_namespace":  cfg.get("tutorial_rag_namespace", ""),
                 "reference_images": list(self._reference_paths),
                 "requirements":   requirements,
-                "target_model":   self._target_model_path,
+                "target_model":   self._effective_model(),
             }
             self._worker = TutorialChainWorker(topic, chain_kwargs)
             self._worker.progress.connect(self._on_progress)
@@ -1124,7 +1357,7 @@ class TutorialGeneratePanel(QWidget):
             rag_namespace=cfg.get("tutorial_rag_namespace", ""),
             reference_images=list(self._reference_paths),
             requirements=requirements,
-            target_model=self._target_model_path,
+            target_model=self._effective_model(),
             fast=self._fast_checkbox.isChecked(),
         )
         level = self._level_combo.currentText()
@@ -1168,8 +1401,26 @@ class TutorialGeneratePanel(QWidget):
             self._progress_line.setVisible(True)
 
     def set_developer_view(self, on: bool) -> None:
-        """生の進行ログ（どのツールを、どんな引数で呼んだか）を出すか（A5。設定者だけ True。利用者には、1 行の進み具合だけ）。"""
-        self._log_box.setVisible(bool(on))
+        """設定者（管理者）向けの部分を出すか（設定者だけ True。利用者には、1 行の進み具合だけ）。
+        生の進行ログ（A5）に加えて、2026-12-01 から、プレビューと「保存」「破棄」も、設定者だけにする。利用者は、動画を作ることが多く、
+        動かなければ作り直す流れなので、生成が最後まで終わったら、自動で保存して動画を作る（_auto_save_if_user）。"""
+        on = bool(on)
+        self._developer = on
+        self._log_box.setVisible(on)
+        self._preview_box.setVisible(on)
+        self._results_splitter.setVisible(on)
+        self._save_btn.setVisible(on)
+        self._discard_btn.setVisible(on)
+
+    def _auto_save_if_user(self, result) -> None:
+        """利用者（設定者でない人）のとき、最後まで終わった生成を、自動で保存して、動画を作り始める。途中で止まったものは、保存しない。"""
+        if self._developer:
+            return
+        if not getattr(result, "completed", False):
+            self._status.setText(f"途中で止まりました（{getattr(result, 'abort_reason', '')}）。保存はしていません。"
+                                 "「追加指示で作り直す」か、もう一度「生成」を押してください")
+            return
+        self._on_save()
 
     @_debug.guard("生成", restore="_restore_after_error")
     def _on_done(self, result) -> None:
@@ -1206,6 +1457,7 @@ class TutorialGeneratePanel(QWidget):
         guide_note = self._announce_guide(result)
         if guide_note:
             self._status.setText(f"{self._status.text()} / {guide_note}")
+        self._auto_save_if_user(result)
 
     def _announce_guide(self, result) -> str:
         """生成の結果から手順を作って、Guide タブへ渡す（ベストエフォート。失敗しても、生成の結果の表示は止めない）。"""
@@ -1270,6 +1522,7 @@ class TutorialGeneratePanel(QWidget):
                 continue
             md_path, json_path = paths
             self._chain_saved_paths.append((result.level, md_path, json_path))
+            self._upload_record(md_path, result)
             # 2026-09-20追加: _on_save()（単発生成）にはresult.completed=False（打ち切り）の
             # 場合に動画生成をデフォルトでスキップする確認ダイアログがあるが、このチェーン
             # モードは「各レベルを対話無しで自動保存する」設計（このメソッドのdocstring参照）
@@ -1320,6 +1573,10 @@ class TutorialGeneratePanel(QWidget):
     @_debug.guard("生成", restore="_restore_after_error")
     def _on_failed(self, msg: str) -> None:
         self._set_busy(False)
+        import cloud_records
+
+        if cloud_records.is_budget_error(msg):
+            self._show_budget_request(True)  # 予算切れ: その場で追加を申請できるようにする
         self._progress_log.append(f"エラー: {msg}")
         self._status.setText(f"生成失敗: {msg}")
         self._generate_btn.setEnabled(True)
@@ -1748,6 +2005,7 @@ class TutorialGeneratePanel(QWidget):
             video_status = self._launch_video_for_result(self._result, md_path, json_path)
             self._status.setText(f"{self._status.text()} / {video_status}")
         self._index_screenshots_async(self._result)
+        self._upload_record(md_path, self._result)  # 管理画面で読めるように（2026-12-01）
         self._show_rating_row(md_path)
         # 生成直後に Guide タブへ読み込んだ手順（未保存）を、保存したものに置き換える。切り替えはしない（保存の操作中なので）
         guide_note = self._announce_guide_saved(md_path, switch=False)

@@ -245,7 +245,7 @@ class RAGClient:
     def _docs(self, path: str, body: dict, timeout: int = 30) -> dict:
         base = _cf_base(self.cfg)
         if self.cfg["mode"] != "cloudflare" or not base:
-            raise RuntimeError("Docs は、Cloudflare モードで、Worker の URL と APIキーを設定すると使えます")
+            raise RuntimeError("Docs は、Cloudflare モードで、APIキーを設定すると使えます")
         return post_json(f"{base}{path}", body, timeout=timeout, api_key=self.cfg.get("cf_api_key", ""))
 
     def docs_namespaces(self) -> list[str]:
@@ -282,7 +282,7 @@ class RAGClient:
         """実証実験の課題 API（Cloudflare モードのみ）。失敗は例外（APIキーが無効・事前アンケート前など）。"""
         base = _cf_base(self.cfg)
         if self.cfg["mode"] != "cloudflare" or not base:
-            raise RuntimeError("Cloudflare モードで、URL と APIキーを設定してください")
+            raise RuntimeError("Cloudflare モードで、APIキーを設定してください（右上のメニュー（≡）→「接続・アカウント」）")
         return post_json(f"{base}{path}", body, timeout=15, api_key=self.cfg.get("cf_api_key", ""))
 
     def pilot_plan(self) -> dict:
@@ -369,6 +369,9 @@ LEGACY_KEYS = (
 # 同じ単価の claude-sonnet-5-5（effort: medium）は、手元の同じ種類の題材（Basic の RBD など）で 0.2〜0.4 ドルだった。
 # モデルの選択は「設定」（設定者だけ）にしかないので、参加者は、以前の既定のまま動いていた → 設定を 1 回だけ移す。
 OLD_DEFAULT_TUTORIAL_MODEL = "claude-sonnet-5"
+# 接続先（運営の Cloudflare Worker）。2026-12-01: 利用者は API キーだけ入れれば使えるように、既定で入れておく
+# （URL は秘密ではない。使えるかどうかは API キーで決まる）。別の接続先を使うときだけ、「接続・アカウント」の「接続先」で変える。
+DEFAULT_CF_URL = "https://rag-poc.manato1201m.workers.dev"
 DEFAULT_TUTORIAL_MODEL = "claude-sonnet-5-5"
 MODEL_MIGRATION_KEY = "tutorial_model_migrated"
 
@@ -380,6 +383,8 @@ def migrate_config(cfg: dict) -> dict:
     out = dict(cfg)
     if out.get("mode") not in ("cloudflare", "local"):
         out["mode"] = "cloudflare" if out.get("mode") == "cloud" else "cloudflare"
+    if not str(out.get("cf_url") or "").strip():
+        out["cf_url"] = DEFAULT_CF_URL  # 空なら、運営の接続先（API キーだけで使えるように。2026-12-01）
     for key in LEGACY_KEYS:
         out.pop(key, None)
     if not out.get(MODEL_MIGRATION_KEY):

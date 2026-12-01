@@ -75,12 +75,12 @@
 <header class="hero">
   <span class="badge">資料</span>
   <h1>別のPCへの導入手順（1枚）</h1>
-  <div class="meta">HTML生成: 2026-11-19（元: docs/guides/install-other-pc.md）</div>
+  <div class="meta">HTML生成: 2026-12-01（元: docs/guides/install-other-pc.md）</div>
 </header>
 <nav class="toc"><details open><summary>目次</summary><ol><li><a href="#1-用意するもの">1. 用意するもの</a></li><li><a href="#2-手順">2. 手順</a><ol><li><a href="#自己診断の読み方">自己診断の読み方</a></li><li><a href="#導入のときに選べること">導入のときに選べること</a></li></ol></li><li><a href="#3-動作の確認3分">3. 動作の確認（3分）</a><ol><li><a href="#動画の書き出しが遅いとき画質の設定">動画の書き出しが遅いとき（画質の設定）</a></li></ol></li><li><a href="#4-困ったとき">4. 困ったとき</a></li><li><a href="#5-パネルが開けないときの確認houdini-の-python-shell">5. パネルが開けないときの確認（Houdini の Python Shell）</a></li><li><a href="#6-版が違うときの確認のしかた220429-220459-220504">6. 版が違うときの確認のしかた（22.0.429 / 22.0.459 / 22.0.504）</a></li></ol></details></nav>
 <main>
 
-<p><strong>RAGReel Tutorial（Houdini パネル）＋ RAGReel（動画エンジン）</strong> ／ 所要時間: 約10分 ／ 管理者権限: 不要 ／ 見直し: 2026-11-17（実証実験の結果を反映）</p>
+<p><strong>RAGReel Tutorial（Houdini パネル）＋ RAGReel（動画エンジン）</strong> ／ 所要時間: 約10分 ／ 管理者権限: 不要 ／ 見直し: 2026-12-01（URL は既定で入る。入れるのは API キーだけ）</p>
 <h2 id="1-用意するもの">1. 用意するもの</h2>
 <div class="table-scroll"><table>
 <thead>
@@ -97,10 +97,6 @@
 <tr>
 <td><code>RAGReel-Setup-1.1.0.exe</code></td>
 <td>動画エンジン（動画を作る PC だけ）</td>
-</tr>
-<tr>
-<td>接続先の <strong>URL</strong></td>
-<td>運営から。どの PC も同じ</td>
 </tr>
 <tr>
 <td><strong>API キー</strong></td>
@@ -120,7 +116,7 @@
 <li><strong>動画を作るなら、先に</strong> <code>RAGReel-Setup-1.1.0.exe</code> を実行する。ウィザードの指示どおりに進めるだけ（「自分だけ」へのインストールで可）。音声ソフト（VOICEVOX など）は要らない。</li>
 <li>zip を好きな場所に<strong>すべて展開</strong>する（zip を右クリック →「すべて展開」）。<strong>zip の画面の中から <code>install.cmd</code> を開かない</strong>（他のファイルが無いため、失敗します）。</li>
 <li>展開したフォルダの <strong><code>install.cmd</code> をダブルクリック</strong>する。「Windows によって PC が保護されました」と出たら、「詳細情報」→「実行」。</li>
-<li>聞かれたら <strong>URL</strong> と <strong>API キー</strong>を入れる（キーは画面に出ない）。空のまま Enter でもよい（あとでパネルの「接続・アカウント」で入れられる）。</li>
+<li>聞かれたら <strong>API キー</strong>を貼り付ける（右クリックで貼り付け。キーは画面に出ない）。<strong>URL は聞かれません</strong>（運営の接続先が既定で入る。別の接続先を使うときだけ <code>install.cmd -CloudflareUrl https://…</code>）。空のまま Enter でもよい（あとでパネルの「接続・アカウント」で入れられる）。</li>
 <li>最後に出る<strong>自己診断</strong>を見る（次の節）。<strong><code>[NG]</code> が無ければ</strong>、導入は成功。</li>
 <li><strong>Houdini を起動</strong>する（起動中だったときは、一度終了してから）。</li>
 <li><strong>Windows メニュー → Python Panel → RAGReel Tutorial</strong> を選ぶ。または、ペインのタブの「＋」→ <strong>New Pane Tab Type</strong> →（<strong>Misc</strong> の中の）「<strong>RAGReel Tutorial</strong>」。</li>
@@ -161,8 +157,8 @@
 </tr>
 <tr>
 <td>接続先の URL / API キー</td>
-<td><strong>入っている／空</strong>（値は出さない）。<code>[注意]</code> は、あとから入力すればよい</td>
-<td>パネルの「接続・アカウント」で入力して保存</td>
+<td><strong>入っている／空</strong>（値は出さない）。URL は既定で入る。API キーの <code>[注意]</code> は、あとから入力すればよい</td>
+<td>パネルの「接続・アカウント」で API キーを貼り付けて保存</td>
 </tr>
 <tr>
 <td>保存先（<code>local_bridge_dir</code>）</td>
@@ -180,13 +176,17 @@
 <h3 id="導入のときに選べること">導入のときに選べること</h3>
 <pre><code>install.cmd -HoudiniVersion 22.0      # 登録する版を指定（22 や 22.0.504 と書いても 22.0 として扱う）
 install.cmd -DataDir D:\RAGReelData   # 保存先を指定（既定は ドキュメント\RAGReelTutorial）
-install.cmd -Uninstall                # 取り除く
+install.cmd -Uninstall                # 取り除く（uninstall.cmd と同じ）
 </code></pre>
+<ul>
+<li>Houdini の版の設定フォルダ（<code>Documents\houdini22.0</code> など）が無いときは、導入のときに作ります。ほかの版のフォルダ（<code>houdini21.0</code> など）があっても、見つかった Houdini 本体の版のフォルダは作ります（先に Houdini を起動しなくて構いません）。</li>
+<li>導入すると、Windows の「<strong>設定 → アプリ → インストールされているアプリ</strong>」に <strong>RAGReel Tutorial (Houdini panel)</strong> が出ます。zip を消したあとでも、そこから取り除けます。</li>
+</ul>
 <h2 id="3-動作の確認3分">3. 動作の確認（3分）</h2>
 <ol>
-<li>パネルの右上の<strong>ランプ</strong>が「接続OK」になることを確認する（ならなければ、ランプをクリック → <strong>接続・アカウント</strong>で URL と API キーを確認）。</li>
+<li>パネルの右上の<strong>ランプ</strong>が「接続OK」になることを確認する（ならなければ、ランプをクリック → <strong>接続・アカウント</strong>で API キーを貼り付けて「保存して接続を確認」）。</li>
 <li><strong>Tutorial</strong> タブにトピック（例: <code>岩を地面に散らす</code>）を入れ、レベル <code>basic</code> で<strong>生成</strong>を押す（2〜4分）。</li>
-<li>プレビューが出たら<strong>保存</strong>する。「保存先未設定」とは出ずに、保存される（<code>ドキュメント\RAGReelTutorial\localRAG\tutorials\</code>）。RAGReel を入れていれば、続けて動画の生成が始まる。</li>
+<li>最後まで作れると<strong>自動で保存</strong>される（<code>ドキュメント\RAGReelTutorial\localRAG\tutorials\</code>）。Guide タブに手順が出る。RAGReel を入れていれば、続けて動画の生成が始まる。</li>
 <li><strong>Movie</strong>タブから、できた動画を開く。</li>
 </ol>
 <h3 id="動画の書き出しが遅いとき画質の設定">動画の書き出しが遅いとき（画質の設定）</h3>
@@ -265,8 +265,8 @@ install.cmd -Uninstall                # 取り除く
 <td>「詳細情報」→「実行」。それでも止まるときは、zip のプロパティで「許可する」にチェック → もう一度展開</td>
 </tr>
 <tr>
-<td>「URL/APIキーが未設定です」・接続できない</td>
-<td>パネルの右上のメニュー（≡） →「接続・アカウント」で、URL と API キーを入れて保存。誤りなら入れ直す（キーは再発行も可）</td>
+<td>「APIキーが未設定です」・接続できない</td>
+<td>パネルの右上のメニュー（≡） →「接続・アカウント」で、API キーを貼り付けて保存（URL は既定で入っています）。誤りなら入れ直す（キーは再発行も可）</td>
 </tr>
 <tr>
 <td>設定ファイルが壊れた／空になった</td>
@@ -290,7 +290,7 @@ install.cmd -Uninstall                # 取り除く
 </tr>
 <tr>
 <td>取り除きたい</td>
-<td><code>install.cmd -Uninstall</code> ／ RAGReel は「アプリと機能」から</td>
+<td>「設定 → アプリ → インストールされているアプリ」の <strong>RAGReel Tutorial (Houdini panel)</strong> → アンインストール（zip の <code>uninstall.cmd</code>・<code>install.cmd -Uninstall</code> でも同じ。設定ファイルと生成物は残る）／ RAGReel も同じ画面から</td>
 </tr>
 </tbody>
 </table></div>

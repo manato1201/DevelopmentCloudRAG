@@ -3,7 +3,8 @@ RAGReel Tutorial (Houdini panel) - quick start
 
 1. Extract the whole zip ("Extract All"), then run install.cmd in the extracted folder (double-click).
    Do not run it from inside the zip window. No administrator rights are needed.
-   Enter the URL and the API key you were given (the key is not shown on screen).
+   Paste the API key you were given when asked (right-click to paste; the key is not shown on screen).
+   The server URL is already set - the API key is the only thing you enter.
    At the end, the installer prints a self-check ([OK] / [NG] / [attention] lines):
    where the files were written, which Houdini versions were registered, whether the URL and the key
    are filled in (their values are never shown), and the save folder.
@@ -11,12 +12,17 @@ RAGReel Tutorial (Houdini panel) - quick start
 2. Start Houdini (restart it if it was already running).
    Open the panel from  Windows menu > Python Panel > RAGReel Tutorial,
    or from a pane tab menu (+) > New Pane Tab Type > RAGReel Tutorial (under Misc).
-3. Open the Tutorial tab, type a topic, and press the generate button.
-   The gear icon at the top right opens the screens you rarely need: History, Connection / account
-   (URL, API key, save folder), and "open this panel in another window" (to look at two tabs side by side).
+3. If the lamp at the top right is not green: menu (three lines, top right) > Connection / account,
+   paste the API key, and press "save and check the connection".
+4. Open the Tutorial tab, type a topic, choose the starting shape (test geometry / auto / your model)
+   and the level (start with basic), and press the generate button. A finished tutorial is saved
+   automatically and opens in the Guide tab; the video (if RAGReel is installed) appears in the Movie tab.
+5. If generation stops because your token budget ran out, press "request more tokens" in the Tutorial tab.
+   The menu at the top right also has: History, Connection / account (API key, save folder),
+   and "open this panel in another window" (to look at two tabs side by side).
 
 Generated tutorials and logs are saved to  Documents\RAGReelTutorial  unless you set another folder
-(gear > Connection / account > save folder).
+(menu > Connection / account > save folder).
 
 If the panel does not open or is not listed: run install.cmd again, restart Houdini, then open the
 Python Shell in Houdini and run   import rag_chatbot   to see the real error.

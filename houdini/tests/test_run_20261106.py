@@ -283,6 +283,7 @@ class VideoScriptFixesTest(unittest.TestCase):
             self.assertEqual(by[connect["step"]], short, "a connect step may be short")
             self.assertNotEqual(by[cook["step"]], short, "other steps keep the 40-character floor")
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_prompt_numbers_the_sections_and_asks_for_ids(self):
         with tempfile.TemporaryDirectory() as d:
             steps = make_steps(Path(d))

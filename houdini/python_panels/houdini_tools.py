@@ -17,6 +17,7 @@ HoudiniToolExecutor を提供する。
 
 from __future__ import annotations
 
+from prompt_store import T  # 指示文の本文はサーバーにある（2026-12-01。prompt_store.py）
 import base64
 import datetime
 import difflib
@@ -41,29 +42,26 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "create_node",
         "description": (
-            "サンドボックスサブネット内に新しいノードを作成する。"
-            "node_type はカテゴリ内での正確なタイプ名（例: 'grid', 'scatter::2.0'）。"
-            "タイプ名が不確かな場合は必ず先に list_available_node_types で確認すること。"
-            "parent を省略するとサンドボックス直下に作成される。"
+            T("tool.create_node")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "node_type": {
                     "type": "string",
-                    "description": "作成するノードのタイプ名（例: 'grid', 'copytopoints::2.0'）",
+                    "description": T("tool.create_node.node_type"),
                 },
                 "name": {
                     "type": "string",
-                    "description": "ノード名（省略時は自動命名）。英数字とアンダースコアのみ",
+                    "description": T("tool.create_node.name"),
                 },
                 "parent": {
                     "type": "string",
-                    "description": "親ノードのサンドボックス相対パス（省略時はサンドボックス直下）",
+                    "description": T("tool.create_node.parent"),
                 },
                 "purpose": {
                     "type": "string",
-                    "description": "このノード・操作を使う目的（短い1文。例: 「渦の点を作る」「炎の元になる温度を出す」）。手順書・ガイド・動画に出る",
+                    "description": T("tool.create_node.purpose"),
                 },
             },
             "required": ["node_type"],
@@ -72,40 +70,32 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "set_parameter",
         "description": (
-            "ノードのパラメータに値を設定する。parm は Houdini 内部パラメータ名"
-            "（例: 'tx', 'scale', 'rows'）。タプルパラメータ（例: 't', 'size'）に対しては "
-            "value に空白区切り文字列（例: '0 1 0'）を渡すと各成分に展開される。"
-            "パラメータ名が不明な場合は get_node_info で確認できる。"
-            "アニメーションさせたいときは value の代わりに expression（時間で変わる式）か "
-            "keyframes（フレームごとの値）を渡す。この2つはタプルではなく成分名（'tx','ty','tz'）で指定する。"
-            "ランプ（Ramp: グラデーションやカーブ）のパラメータは value では設定できない（点が1個に潰れる）ので、"
-            "ramp（ポイントの配列）で指定する。"
+            T("tool.set_parameter")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "node": {
                     "type": "string",
-                    "description": "対象ノードのサンドボックス相対パス（例: 'grid1'）",
+                    "description": T("tool.set_parameter.node"),
                 },
                 "parm": {
                     "type": "string",
-                    "description": "パラメータの内部名",
+                    "description": T("tool.set_parameter.parm"),
                 },
                 "value": {
                     "type": ["string", "number", "boolean"],
-                    "description": "設定する値。タプルには空白区切り文字列。expression/keyframes を使うときは不要",
+                    "description": T("tool.set_parameter.value"),
                 },
                 "expression": {
                     "type": "string",
                     "description": (
-                        "Hscript の式（アニメーション用）。例: 'sin($F*0.2)*3'、'fit($F,1,48,0,5)'、"
-                        "'$FF*0.1'。$F は現在のフレーム。数値パラメータにだけ使える"
+                        T("tool.set_parameter.expression")
                     ),
                 },
                 "keyframes": {
                     "type": "array",
-                    "description": "キーフレーム（アニメーション用）。例: [{\"frame\":1,\"value\":0},{\"frame\":24,\"value\":5}]",
+                    "description": T("tool.set_parameter.keyframes"),
                     "items": {
                         "type": "object",
                         "properties": {
@@ -117,18 +107,17 @@ HOUDINI_TOOLS: list[dict] = [
                 },
                 "purpose": {
                     "type": "string",
-                    "description": "このノード・操作を使う目的（短い1文。例: 「渦の点を作る」「炎の元になる温度を出す」）。手順書・ガイド・動画に出る",
+                    "description": T("tool.set_parameter.purpose"),
                 },
                 "interpolation": {
                     "type": "string",
                     "enum": ["bezier", "linear", "constant", "ease"],
-                    "description": "keyframes の補間（既定 bezier）。ramp の補間にも使う（既定 linear。ease は滑らか）",
+                    "description": T("tool.set_parameter.interpolation"),
                 },
                 "ramp": {
                     "type": "array",
                     "description": (
-                        "ランプパラメータ用。pos（0〜1）と value のポイントを2個以上。数値ランプは value が数、"
-                        "カラーランプは value が [r,g,b]。例: [{\"pos\":0,\"value\":1},{\"pos\":0.5,\"value\":3},{\"pos\":1,\"value\":1}]"
+                        T("tool.set_parameter.ramp")
                     ),
                     "items": {
                         "type": "object",
@@ -146,41 +135,38 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "connect_nodes",
         "description": (
-            "2つのノードを接続する（from_node の出力 → to_node の入力）。"
-            "入力の意味が名前で決まるノード（VOPなど）は、番号ではなく input_name で指定すること"
-            "（例: turbnoise の入力0は pos ではなく type。番号の取り違えはcookが通ってしまい気づけない）。"
-            "入力名は get_node_info で確認できる。"
+            T("tool.connect_nodes")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "from_node": {
                     "type": "string",
-                    "description": "接続元ノードのサンドボックス相対パス",
+                    "description": T("tool.connect_nodes.from_node"),
                 },
                 "to_node": {
                     "type": "string",
-                    "description": "接続先ノードのサンドボックス相対パス",
+                    "description": T("tool.connect_nodes.to_node"),
                 },
                 "input_index": {
                     "type": "integer",
-                    "description": "接続先の入力インデックス（デフォルト 0）",
+                    "description": T("tool.connect_nodes.input_index"),
                 },
                 "output_index": {
                     "type": "integer",
-                    "description": "接続元の出力インデックス（デフォルト 0）",
+                    "description": T("tool.connect_nodes.output_index"),
                 },
                 "input_name": {
                     "type": "string",
-                    "description": "接続先の入力名（input_index の代わり。例: 'pos'）。get_node_info の in[i] \"名前\" で確認",
+                    "description": T("tool.connect_nodes.input_name"),
                 },
                 "output_name": {
                     "type": "string",
-                    "description": "接続元の出力名（output_index の代わり。例: 'P'）",
+                    "description": T("tool.connect_nodes.output_name"),
                 },
                 "purpose": {
                     "type": "string",
-                    "description": "このノード・操作を使う目的（短い1文。例: 「渦の点を作る」「炎の元になる温度を出す」）。手順書・ガイド・動画に出る",
+                    "description": T("tool.connect_nodes.purpose"),
                 },
             },
             "required": ["from_node", "to_node"],
@@ -189,16 +175,14 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "cook_node",
         "description": (
-            "ノードを強制的に cook（評価）してエラーと警告を取得する。"
-            "グラフを組み終えたら必ず最終ノードを cook し、エラーがあれば修正して再度 cook すること。"
-            "エラーが空になるまで finish_tutorial を呼んではならない。"
+            T("tool.cook_node")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "node": {
                     "type": "string",
-                    "description": "cook するノードのサンドボックス相対パス",
+                    "description": T("tool.cook_node.node"),
                 },
             },
             "required": ["node"],
@@ -207,20 +191,18 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "list_available_node_types",
         "description": (
-            "指定カテゴリで利用可能なノードタイプを検索する。"
-            "Houdini のノードタイプ名はバージョン依存（例: 'scatter' ではなく 'scatter::2.0'）"
-            "のため、create_node の前に正確な名前をこのツールで確認すること。"
+            T("tool.list_available_node_types")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "category": {
                     "type": "string",
-                    "description": "ノードカテゴリ: 'Sop' | 'Object' | 'Dop' | 'Vop' | 'Cop'（Copernicus。copnet の中身） | 'Cop2'（旧COP） | 'Top' | 'Lop' | 'Chop'",
+                    "description": T("tool.list_available_node_types.category"),
                 },
                 "filter": {
                     "type": "string",
-                    "description": "タイプ名・説明に含まれる文字列で絞り込み（例: 'noise'）",
+                    "description": T("tool.list_available_node_types.filter"),
                 },
             },
             "required": ["category"],
@@ -229,15 +211,14 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "get_node_info",
         "description": (
-            "既存ノードの状態（タイプ・デフォルト値から変更されたパラメータ・入出力接続・"
-            "エラー/警告・利用可能なパラメータ名一覧）を取得する。"
+            T("tool.get_node_info")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "node": {
                     "type": "string",
-                    "description": "対象ノードのサンドボックス相対パス",
+                    "description": T("tool.get_node_info.node"),
                 },
             },
             "required": ["node"],
@@ -246,22 +227,18 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "inspect_geometry",
         "description": (
-            "ノードの出力の「中身」を調べる。cook が成功しても、点が0個・範囲がおかしい・属性が付いていない・"
-            "画像が一定値、といった失敗は分からないため、cook_node の後にこれで結果を確かめること。"
-            "SOP: 点/プリミティブ数、バウンディングボックス、属性（型と値の範囲）、グループ。"
-            "COP（Copernicus）: 解像度、チャンネル数、値の範囲（最小/最大/平均）、一定値かどうか。"
-            "LOP: ステージ内のプリム一覧。"
+            T("tool.inspect_geometry")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "node": {
                     "type": "string",
-                    "description": "調べるノードのサンドボックス相対パス（SOP / COP / LOP）",
+                    "description": T("tool.inspect_geometry.node"),
                 },
                 "frame": {
                     "type": "number",
-                    "description": "N フレーム目の状態を調べる（シミュレーション・アニメーション用。省略時は今のフレーム。調べたあと元のフレームへ戻る）",
+                    "description": T("tool.inspect_geometry.frame"),
                 },
             },
             "required": ["node"],
@@ -269,13 +246,13 @@ HOUDINI_TOOLS: list[dict] = [
     },
     {
         "name": "delete_node",
-        "description": "不要になったノードをサンドボックス内から削除する。",
+        "description": T("tool.delete_node"),
         "input_schema": {
             "type": "object",
             "properties": {
                 "node": {
                     "type": "string",
-                    "description": "削除するノードのサンドボックス相対パス",
+                    "description": T("tool.delete_node.node"),
                 },
             },
             "required": ["node"],
@@ -284,17 +261,14 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "get_parm_schema",
         "description": (
-            "ノードのパラメータの「仕様」を返す: 名前・画面に出る表示名・型・置かれている場所（Parm パネルのどのタブ/フォルダか）・"
-            "既定値・現在値・範囲・メニューの選択肢。初めて set_parameter するノードは、先にこれで名前と選択肢を確かめる"
-            "（名前の当て推量や、メニューの番号の取り違えを防ぐ）。手順書には「Parm パネルの〇〇タブの『表示名』」と書ける。"
-            "パラメータが多いノードは filter（名前・表示名の一部）で絞る。"
+            T("tool.get_parm_schema")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "node": {"type": "string", "description": "対象ノードのサンドボックス相対パス"},
-                "filter": {"type": "string", "description": "名前・表示名に含まれる文字列で絞り込み（例: 'seed'、'密度'）"},
-                "limit": {"type": "integer", "description": "返す件数（1〜100、省略時40）"},
+                "node": {"type": "string", "description": T("tool.get_parm_schema.node")},
+                "filter": {"type": "string", "description": T("tool.get_parm_schema.filter")},
+                "limit": {"type": "integer", "description": T("tool.get_parm_schema.limit")},
             },
             "required": ["node"],
         },
@@ -302,22 +276,19 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "try_parameter",
         "description": (
-            "パラメータ実験を1回で行う: 値を2〜5個並べて渡すと、1つずつ設定 → cook → 結果の数値（SOP は点数・プリミティブ数・"
-            "サイズ）を表にして返し、最後に元の値へ戻す。finish_tutorial の experiments に書く「値を変えると何がどう変わるか」は、"
-            "これで得た数値だけを書く。式・キーフレームが付いたパラメータ、ランプ、シミュレーション系は対象外（set_parameter と cook_node で1回ずつ）。"
-            "結果を見たいノードが別にある場合（例: 変えるのは scatter、見るのは最終の merge）は observe に指定する。"
+            T("tool.try_parameter")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "node": {"type": "string", "description": "値を変えるノードのサンドボックス相対パス"},
-                "parm": {"type": "string", "description": "パラメータ名（タプルは成分をまとめて。値は空白区切り）"},
+                "node": {"type": "string", "description": T("tool.try_parameter.node")},
+                "parm": {"type": "string", "description": T("tool.try_parameter.parm")},
                 "values": {
                     "type": "array",
-                    "description": "試す値（2〜5個）。数値でも文字列でもよい。例: [10, 100, 1000]",
+                    "description": T("tool.try_parameter.values"),
                     "items": {},
                 },
-                "observe": {"type": "string", "description": "結果を見るノード（省略時は node 自身）"},
+                "observe": {"type": "string", "description": T("tool.try_parameter.observe")},
             },
             "required": ["node", "parm", "values"],
         },
@@ -325,44 +296,36 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "validate_network",
         "description": (
-            "サンドボックス全体を一度に点検する: cook のエラー・警告があるノード、末端が複数あるネットワーク"
-            "（表示されるのは1つだけ。つなぎ忘れ・Merge の入れ忘れ）。finish_tutorial を呼ぶ前に必ず1回呼び、"
-            "問題があれば直してから finish_tutorial に進む。"
+            T("tool.validate_network")
         ),
         "input_schema": {"type": "object", "properties": {}},
     },
     {
         "name": "view_viewport",
         "description": (
-            "今のビューポートを撮影して、画像で見せる（組み立ての途中で、見た目を自分の目で確かめる）。"
-            "各章の終わりに、狙いどおりの見た目か（形・向き・大きさ・つながり）を確かめるのに使う。数値は inspect_geometry、"
-            "見た目はこれ。node を指定すると、そのノードの結果を映す（SOP）。シミュレーション・アニメーションは frame で"
-            "N フレーム目を映す（撮影後に元のフレームへ戻る）。画像はトークンを使うので、1回の生成で8回まで。"
+            T("tool.view_viewport")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "node": {"type": "string", "description": "映すノードのサンドボックス相対パス（SOP。省略時は今の表示のまま）"},
-                "frame": {"type": "number", "description": "映すフレーム（省略時は今のフレーム）"},
+                "node": {"type": "string", "description": T("tool.view_viewport.node")},
+                "frame": {"type": "number", "description": T("tool.view_viewport.frame")},
             },
         },
     },
     {
         "name": "promote_parameter",
         "description": (
-            "子ノードのパラメータを、親のコンテナ（geo・subnet など）の Parm パネルへ「昇格」して、1か所で調整できるようにする。"
-            "親に同じ型のパラメータ（現在の値を引き継ぐ）を作り、元のパラメータは親を参照する式（ch(\"…\")）にする。"
-            "レッスン3（再利用の形）で、調整したい値をまとめるのに使う。タプル（size など）は成分ごとでなく全体を昇格する。"
-            "ランプ・フォルダ・ボタンは対象外。to は node の祖先（省略時は直接の親）。"
+            T("tool.promote_parameter")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "node": {"type": "string", "description": "元のパラメータを持つノード（サンドボックス相対パス）"},
-                "parm": {"type": "string", "description": "昇格するパラメータ名（タプルは全体）"},
-                "to": {"type": "string", "description": "昇格先のコンテナ（node の祖先。省略時は直接の親）"},
-                "name": {"type": "string", "description": "昇格先でのパラメータ名（省略時は元と同じ。重複するときは指定する）"},
-                "label": {"type": "string", "description": "昇格先での表示名（省略時は元と同じ）"},
+                "node": {"type": "string", "description": T("tool.promote_parameter.node")},
+                "parm": {"type": "string", "description": T("tool.promote_parameter.parm")},
+                "to": {"type": "string", "description": T("tool.promote_parameter.to")},
+                "name": {"type": "string", "description": T("tool.promote_parameter.name")},
+                "label": {"type": "string", "description": T("tool.promote_parameter.label")},
             },
             "required": ["node", "parm"],
         },
@@ -370,23 +333,20 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "layout_network",
         "description": (
-            "ノードを見やすく整列する（ネットワークエディタの Layout）。サンドボックスの中だけが対象。"
-            "finish_tutorial の前に1回呼ぶと、ネットワークの図・動画が読みやすくなる。node を省略するとサンドボックス全体。"
-            "つなぐたびに、そのコンテナは自動で整列される。ノードが8個以上のコンテナは、groups で役割ごとのまとまり（ネットワークボックス）を付けると、"
-            "どこで何をしているかが一目で分かる（groups を省くと、つながり合ったまとまりごとに自動で付く）。"
+            T("tool.layout_network")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "node": {"type": "string", "description": "整列するコンテナ（省略時はサンドボックス全体）。groups を使うときは、まとめたいノードを直下に持つコンテナ"},
-                "recursive": {"type": "boolean", "description": "中のコンテナも整列するか（省略時 true）"},
+                "node": {"type": "string", "description": T("tool.layout_network.node")},
+                "recursive": {"type": "boolean", "description": T("tool.layout_network.recursive")},
                 "groups": {
                     "type": "array",
-                    "description": "ネットワークボックスにまとめるノード群。例: [{\"label\": \"渦の点を作る\", \"nodes\": [\"vortex_points\", \"ctrl_seed\"]}]（nodes は node 直下のノード名）",
+                    "description": T("tool.layout_network.groups"),
                     "items": {
                         "type": "object",
                         "properties": {
-                            "label": {"type": "string", "description": "まとまりの役割（短く。例: 「ソースを作る」「シミュレーション」）"},
+                            "label": {"type": "string", "description": T("tool.layout_network.groups.items.label")},
                             "nodes": {"type": "array", "items": {"type": "string"}},
                         },
                         "required": ["nodes"],
@@ -398,15 +358,13 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "press_button",
         "description": (
-            "ノードのボタン（キャッシュの書き出し「Save to Disk」など）を押す。押せるのは execute / generate / bake / build だけ。"
-            "ディスクに書くので、ノードのファイル指定が、システムプロンプトに示された保存先フォルダの下にあるときだけ押せる"
-            "（先に set_parameter で保存先を設定する）。1回の生成で10回まで。"
+            T("tool.press_button")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "node": {"type": "string", "description": "ボタンを持つノード（サンドボックス相対パス）"},
-                "parm": {"type": "string", "description": "ボタンのパラメータ名（例: execute）"},
+                "node": {"type": "string", "description": T("tool.press_button.node")},
+                "parm": {"type": "string", "description": T("tool.press_button.parm")},
             },
             "required": ["node", "parm"],
         },
@@ -414,108 +372,90 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "finish_tutorial",
         "description": (
-            "チュートリアル生成を完了する（下書きを提出する）。最終ノードの cook がエラーなしで"
-            "通ってから呼ぶこと。steps / pitfalls は Markdown 形式で記述する（見出しレベルは "
-            "### 以下を使用）。"
-            "呼び出すと、現在のビューポートの画像が見せられる（見た目の自己確認用）。その画像を"
-            "確認したうえで、必ず続けて confirm_tutorial を呼ぶこと（finish_tutorial だけでは"
-            "生成は完了しない）。画像を見て問題があれば confirm_tutorial(looks_correct=false) "
-            "を呼び、ノードを修正してから再度 finish_tutorial → confirm_tutorial をやり直すこと。"
+            T("tool.finish_tutorial")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "title": {
                     "type": "string",
-                    "description": "チュートリアルのタイトル（日本語）",
+                    "description": T("tool.finish_tutorial.title"),
                 },
                 "slug": {
                     "type": "string",
-                    "description": "ファイル名用スラッグ（英小文字・数字・ハイフンのみ。例: 'rock-scatter-basic'）",
+                    "description": T("tool.finish_tutorial.slug"),
                 },
                 "overview": {
                     "type": "string",
-                    "description": "概要（何を作るか・学べること。2〜4文）",
+                    "description": T("tool.finish_tutorial.overview"),
                 },
                 "steps": {
                     "type": "string",
                     "description": (
-                        "手順の Markdown。実際に実行したノード作成・パラメータ設定を番号付きで解説。"
-                        "読者が、この文章だけで同じものを作れるように、省かずに書く: ノードのタイプと名前、パラメータ名と値、"
-                        "VEX・式の全文（「…」で省かない）、どのノードのどの出力を、どのノードのどの入力につなぐか。"
+                        T("tool.finish_tutorial.steps")
                     ),
                 },
                 "pitfalls": {
                     "type": "string",
-                    "description": "ハマりポイントの Markdown。生成中に遭遇した cook エラーと対処を含める",
+                    "description": T("tool.finish_tutorial.pitfalls"),
                 },
                 "next_steps": {
                     "type": "string",
                     "description": (
-                        "応用・発展アイデアの Markdown 箇条書き（3〜5個）。手順の単なる繰り返しではなく、"
-                        "「このパラメータを変えると見た目がどう変わるか」「他のノード/技法と組み合わせると"
-                        "何が作れるか」「このセットアップを自分の別のシーン・目的にどう転用できるか」を、"
-                        "読んだ人が『自分のプロジェクトでこう使えそうだ』と具体的にイメージできる粒度で書く。"
-                        "「もっと調べてみましょう」のような一般論で終わらせず、変更するパラメータ名や"
-                        "追加するノードタイプなど具体的な手がかりを含めること。"
+                        T("tool.finish_tutorial.next_steps")
                     ),
                 },
                 "prerequisites": {
                     "type": "string",
                     "description": (
-                        "前提条件（Markdown箇条書き）。対象の読者、前提知識、Houdiniのバージョン、用意するもの。"
-                        "「知っている人は〇から読む」「分からなければ先に△△を見る」も書く"
+                        T("tool.finish_tutorial.prerequisites")
                     ),
                 },
                 "use_cases": {
                     "type": "string",
-                    "description": "どんな場面で使うか（Markdown箇条書き 2〜3個）。「〇〇のとき、これを使う」の形で、具体的な場面を",
+                    "description": T("tool.finish_tutorial.use_cases"),
                 },
                 "roadmap": {
                     "type": "string",
-                    "description": "作る前に: 使うノードを使う順に並べ、各ノードで何ができるかを1行ずつ（Markdown番号付き）",
+                    "description": T("tool.finish_tutorial.roadmap"),
                 },
                 "tips": {
                     "type": "string",
-                    "description": "TIPS（Markdown箇条書き 3〜5個）。作業が楽になるコツ、確かめ方、うまくいかないときの切り分け方。確かめたことだけ",
+                    "description": T("tool.finish_tutorial.tips"),
                 },
                 "challenge": {
                     "type": "string",
-                    "description": "自分でやってみよう。手本を見ずに作る課題で、やり方ではなく「結果の条件」だけを書く。余裕がある人向けの応用も1つ",
+                    "description": T("tool.finish_tutorial.challenge"),
                 },
                 "learn": {
                     "type": "string",
-                    "description": "このレッスンで身につくこと（Markdown箇条書き 2〜4個）",
+                    "description": T("tool.finish_tutorial.learn"),
                 },
                 "concepts": {
                     "type": "string",
                     "description": (
-                        "先に知っておく考え方（Markdown）。このレッスンで初めて出る用語を一言で説明し、仕組み全体を"
-                        "たとえ（レッスン1）か設計判断（レッスン2・3）で説明する。手順を読む前に読む部分"
+                        T("tool.finish_tutorial.concepts")
                     ),
                 },
                 "experiments": {
                     "type": "string",
                     "description": (
-                        "パラメータを動かして確かめた結果（Markdown箇条書き 2〜3個）。実際に set_parameter で"
-                        "値を変えて cook_node した結果だけを書く。形: 「ノード.パラメータ: 値A → 値B で、〇〇がこう変わる」"
+                        T("tool.finish_tutorial.experiments")
                     ),
                 },
                 "polish": {
                     "type": "string",
-                    "description": "仕上げ（見た目を整えた1〜2個の操作と、その効果）",
+                    "description": T("tool.finish_tutorial.polish"),
                 },
                 "next_lesson": {
                     "type": "string",
-                    "description": "次のレッスンで学ぶとよいこと（1〜2個）と、今回の内容がどう役立つか",
+                    "description": T("tool.finish_tutorial.next_lesson"),
                 },
                 "sources_used": {
                     "type": "array",
                     "items": {"type": "integer"},
                     "description": (
-                        "システムプロンプトの「参考ドキュメント」で振られた番号（[1], [2] ...）のうち、"
-                        "実際にチュートリアルの内容を組み立てる際に参考にしたものの番号一覧。"
-                        "参考ドキュメントを使わなかった場合は空配列にする。"
+                        T("tool.finish_tutorial.sources_used")
                     ),
                 },
             },
@@ -525,25 +465,18 @@ HOUDINI_TOOLS: list[dict] = [
     {
         "name": "confirm_tutorial",
         "description": (
-            "finish_tutorial を呼んだ直後に見せられるビューポート画像を確認したあとに、必ず呼ぶこと。"
-            "画像が意図した見た目になっていれば looks_correct=true でチュートリアル生成を確定する。"
-            "見た目に問題がある場合（例: 期待した要素が画面に見えない、明らかに崩れている等）は"
-            "looks_correct=false にする。その場合は続けてノードの修正（例: 複数の要素を同時に見せたい"
-            "場合はMergeノードで結合して接続する等）を行い、その後もう一度 finish_tutorial"
-            "を呼んでから再度この confirm_tutorial を呼び直すこと。表示フラグはシステムが"
-            "自動で設定する（connect_nodes で末端になったノードが表示される）ので、"
-            "フラグを操作しようとする必要はない。"
+            T("tool.confirm_tutorial")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "looks_correct": {
                     "type": "boolean",
-                    "description": "ビューポート画像が意図した見た目になっているか",
+                    "description": T("tool.confirm_tutorial.looks_correct"),
                 },
                 "note": {
                     "type": "string",
-                    "description": "（任意）画像を見た上での補足コメント・気づいた点",
+                    "description": T("tool.confirm_tutorial.note"),
                 },
             },
             "required": ["looks_correct"],
@@ -1469,10 +1402,14 @@ class HoudiniToolExecutor:
                 )
                 # 実画面を撮れたときは、動画のために、読める大きさで描いた図も 1 枚作る（2026-11-22）。実画面は、ノードが小さく、動画では名前が
                 # 読めなかった。Guide・手順書は、これまでどおり実画面を使い、動画だけが、この図を使う（video_factory_bridge.manifest_entries）。
+                # 2026-12-01: できるかぎり実際のノード画面を使う（実証実験の要望）。実画面を、ノードのある範囲に切り詰めて使い、
+                # 切り詰めても広がりすぎて小さいときだけ、描いた図にする。
                 try:
                     if got_network and screen_capture.read_capture_meta(network_path).get("kind") != "node_diagram":
                         video_path = self._screenshot_dir / f"step_{step_index:03d}_network_video.png"
-                        if screen_capture.render_network_diagram(
+                        if screen_capture.crop_network_for_video(network_path, video_path, log_path=log_path):
+                            network_video = str(video_path)
+                        elif screen_capture.render_network_diagram(
                             video_path, container_path, focus_path, tool_result, log_path=log_path
                         ):
                             network_video = str(video_path)

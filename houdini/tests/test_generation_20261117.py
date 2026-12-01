@@ -186,6 +186,7 @@ class TopicCriteriaTest(unittest.TestCase):
         self.assertEqual(tr.matched_topics("APEXでリグを作る"), ["rig"])
         self.assertEqual(tr.matched_topics("岩を散布する"), [])
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_the_prompt_carries_the_tornado_recipe_and_the_criteria(self):
         text = tr.topic_hint_section("炎の竜巻")
         for word in ("回転", "漏斗", "cross(axis, r)", "達成基準", "1.5倍"):
@@ -404,6 +405,7 @@ class LoopStub:
 
 
 class RunLoopWrapupTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_before_the_change_there_was_one_nudge_at_75_now_there_are_three(self):
         stub = LoopStub(lambda n: ("create_node", {}))  # 永遠に作業を続けるモデル
         result = stub.run()
@@ -415,6 +417,7 @@ class RunLoopWrapupTest(unittest.TestCase):
         self.assertEqual(stub.calls, 80 + stub.ta.FINISH_RESERVE_ITERATIONS, "the reserve is granted once nodes exist")
         self.assertIn("予備", result.abort_reason)
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_the_reserve_lets_a_nearly_finished_run_complete(self):
         def script(n):
             if n < 80:
@@ -435,6 +438,7 @@ class RunLoopWrapupTest(unittest.TestCase):
         self.assertEqual(stub.calls, 80)
         self.assertEqual(result.abort_reason, "反復上限 80 回到達")
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_a_draft_waiting_for_confirmation_is_reminded(self):
         def script(n):
             return ("finish_tutorial", {"title": "t"}) if n == 70 else ("create_node", {}) if n != 71 else ("view_viewport", {})
@@ -445,6 +449,7 @@ class RunLoopWrapupTest(unittest.TestCase):
         texts = [t for turn, t in stub.nudges() if turn >= 70]
         self.assertTrue(any("confirm_tutorial" in t for t in texts))
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_a_finished_run_gets_no_nudge(self):
         calls = {70: ("finish_tutorial", {"title": "t"}), 71: ("confirm_tutorial", {"looks_correct": True})}
         stub = LoopStub(lambda n: calls.get(n, ("create_node", {})))
@@ -510,6 +515,7 @@ class RejectedStopTest(unittest.TestCase):
 
     SCRIPT = {1: ("create_node", {}), 2: ("finish_tutorial", {"title": "t"}), 3: ("confirm_tutorial", {"looks_correct": False, "note": "真っ白"})}
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_stopping_after_a_rejected_confirmation_is_answered_with_a_way_to_fix_it(self):
         stub = LoopStub(lambda n: self.SCRIPT.get(n, (None, {})))
         result = stub.run()
@@ -520,6 +526,7 @@ class RejectedStopTest(unittest.TestCase):
         self.assertEqual(stub.calls, 7, "two reminders, the older 'finish not called' reminder, and then it really ends")
         self.assertEqual(result.abort_reason, "モデルがツールを呼ばず終了しました")
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_the_model_that_goes_back_to_work_completes(self):
         script = dict(self.SCRIPT)
         script.update({4: (None, {}), 5: ("cook_node", {}), 6: ("finish_tutorial", {"title": "t"}), 7: ("confirm_tutorial", {"looks_correct": True})})
@@ -655,6 +662,7 @@ class EffortTest(unittest.TestCase):
 
 
 class PromptTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_the_system_prompt_asks_for_batching_naming_and_a_complete_steps_text(self):
         import tutorial_agent as ta
 

@@ -15,6 +15,7 @@ tutorial_review.py — 生成したチュートリアルが「教えるレッス
 
 from __future__ import annotations
 
+from prompt_store import T  # 指示文の本文はサーバーにある（2026-12-01。prompt_store.py）
 import json
 import re
 from typing import Callable
@@ -122,6 +123,17 @@ def count_verified_experiments(step_log: list[dict]) -> int:
         elif tool == "try_parameter" and not failed and "→ エラー" not in str(entry.get("result", "")):
             done += 1  # 値を変えて cook し、結果を数値で比べ、元へ戻すところまでを1回で行う
     return done
+
+
+def missing_experiments(finish: dict, step_log: list[dict] | None = None) -> list[str]:
+    """提出（finish_tutorial）の時点で、パラメータ実験が足りないもの（2026-12-01）。空なら足りている。
+    effort を下げると、実験を省きがち（試しの生成で、設計点が 94 → 74）。提出のときに 1 度だけ知らせて、やってもらう。"""
+    missing = []
+    if _items(_text(finish.get("experiments"))) < MIN_EXPERIMENTS:
+        missing.append(f"finish_tutorial の experiments に、パラメータ実験を {MIN_EXPERIMENTS} 個以上書く")
+    if count_verified_experiments(step_log or []) < MIN_EXPERIMENTS:
+        missing.append(f"実際に値を変えて確かめる（try_parameter を {MIN_EXPERIMENTS} 回以上。結果の数値を実験に書く）")
+    return missing
 
 
 def review_finish(finish: dict, step_log: list[dict] | None = None, topic: str = "", requirements: str = "") -> dict:
@@ -598,18 +610,7 @@ _TOPIC_RULES: tuple[tuple[str, re.Pattern[str], str, tuple[tuple[str, Callable[[
         "tornado",
         re.compile(r"竜巻|トルネード|旋風|つむじ|tornado|twister|cyclone|dust\s*devil|vortex|渦", re.IGNORECASE),
         (
-            "竜巻（渦）は、「回転」「漏斗の形」「縦に長い柱」の3つが揃って、初めて竜巻に見えます。ノードが動くだけでは完成にしないでください。\n"
-            "- 回転: 点ごとの速度（v）を、軸まわりの接線方向にする。例: `vector axis = {0,1,0}; vector r = @P - set(0,@P.y,0); @v = cross(axis, r) * speed;`"
-            "（cross で、軸と半径方向に直交する向きになる）。パーティクルなら popwind / popvortex 系、ボリュームなら速度（vel）にこの値を入れる\n"
-            "- 漏斗: 半径を高さで変える。例: `float h = fit(@P.y, 0, height, 0, 1); float rad = lerp(r_bottom, r_top, pow(h, 1.5));`。"
-            "下が細く、上が広い（または逆）形にして、円柱にしない。目安: 上端の半径は下端の2〜4倍、高さは最大の幅の2〜4倍\n"
-            "- 柱: 高さが幅の2倍前後以上。pyro など体積のシミュレーションで、解像度（voxel/division size）を粗くしすぎると、細い線にしかならない。"
-            "広がりが弱いときは、半径（r_top）・回転の強さ・ソースの太さ・ソースの点の数を上げる。らせん状の1本の点列だけをソースにすると、細い線になりやすい"
-            "（複数の高さで、輪（円周上の点）を重ねる、または各点に半径（pscale）を持たせて太くする）\n"
-            "- 炎の竜巻: 回転する点を pyro のソース（temperature・burn・density）にし、速度（vel）をソースへ入れて、上昇と回転を同時に与える。"
-            "ソースの点は、毎フレーム新しく出す（時間で位置を回転させる: `@P = rotate(@P, radians(@Frame*speed), {0,1,0})` のように、$F・@Frame を使う）\n"
-            "- 確かめ方: inspect_geometry で、バウンディングボックスの高さ(Y)が幅(X,Z)の1.5倍以上か、frame を変えて2回以上（回転・上昇が時間で変わるか）を数値で見る。"
-            "view_viewport で、渦が見えるか（細い1本の線になっていないか）を画像で見る"
+            T("review.topic.tornado")
         ),
         (
             ("回転（cross・sin/cos・rotate・curlnoise、または vortex 系のノード）",
@@ -624,9 +625,7 @@ _TOPIC_RULES: tuple[tuple[str, re.Pattern[str], str, tuple[tuple[str, Callable[[
         "fire",
         re.compile(r"炎|火|燃|fire|flame|burn|爆発|explosion", re.IGNORECASE),
         (
-            "炎は、温度（temperature）・燃焼（burn）・燃料（fuel/density）の3つの場で作る。ソース（pyrosource）に temperature と density を出させ、"
-            "pyrosolver に渡す。煙だけ・光るだけの見た目で済ませない。確かめ方: inspect_geometry で、シミュレーションのあとのフレーム（例: 12）に "
-            "temperature / density / flame の場があり、値が0でないこと。時間で動くので、frame を変えて2回以上見る"
+            T("review.topic.fire")
         ),
         (
             ("pyro 系のノード（pyrosolver / pyrosource など）を使っている", lambda ops, log: _any_type(ops, r"pyro")),
@@ -639,8 +638,7 @@ _TOPIC_RULES: tuple[tuple[str, re.Pattern[str], str, tuple[tuple[str, Callable[[
         "smoke",
         re.compile(r"煙|スモーク|smoke|steam|湯気|霧|fog", re.IGNORECASE),
         (
-            "煙は、密度（density）と速度（vel）の場で作る。ソースから density を出し、温度で上昇させる。ビューポートでボリュームが枠だけに見える場合は、"
-            "可視化（ボリュームの表示設定、またはポイント・メッシュ化）で中身を見せる。確かめ方: inspect_geometry で、あとのフレームに density があり、値が0でないこと"
+            T("review.topic.smoke")
         ),
         (
             ("密度（density）の場が、結果に出ていることを確認", lambda ops, log: _field_seen(log, ("density",))),
@@ -651,8 +649,7 @@ _TOPIC_RULES: tuple[tuple[str, re.Pattern[str], str, tuple[tuple[str, Callable[[
         "cloud",
         re.compile(r"雲|クラウド|cloud", re.IGNORECASE),
         (
-            "雲は、粗い形（ポイント・メッシュ）を VDB（vdbfrompolygons / volume）にして、cloudnoise や volumewrangle で、ふちを崩して作る。"
-            "確かめ方: inspect_geometry で、density の値が0〜1の範囲にあり、広がり（サイズ）が想定どおりか。ふちがなめらかか、view_viewport で見る"
+            T("review.topic.cloud")
         ),
         (
             ("ボリューム（VDB・density）として作っている", lambda ops, log: _any_type(ops, r"volume|vdb|cloud|fog") or _field_seen(log, ("density",))),
@@ -663,8 +660,7 @@ _TOPIC_RULES: tuple[tuple[str, re.Pattern[str], str, tuple[tuple[str, Callable[[
         "rbd",
         re.compile(r"\brbd\b|剛体|破壊|崩壊|崩れ|瓦礫|fracture|debris|粉砕|割れ", re.IGNORECASE),
         (
-            "剛体（RBD）は、割る（voronoifracture / rbdmaterialfracture）→ 剛体に変える（rbdconfigure / rbdbulletsolver）→ 地面・衝突を設ける、の順。"
-            "確かめ方: 最初と後のフレームで、ピース数が同じか、位置（バウンディングボックス）が動いたか（落ちた・崩れたか）を inspect_geometry で、frame を変えて見る"
+            T("review.topic.rbd")
         ),
         (
             ("割る・剛体にするノード（fracture / rbd）を使っている", lambda ops, log: _any_type(ops, r"fracture|rbd|bullet")),
@@ -675,10 +671,7 @@ _TOPIC_RULES: tuple[tuple[str, re.Pattern[str], str, tuple[tuple[str, Callable[[
         "rig",
         re.compile(r"\bapex\b|リグ|リギング|\brig(ging)?\b|kinefx|スケルトン|skelet|ボーン|\bik\b|キャラクター", re.IGNORECASE),
         (
-            "リギング（KineFX / APEX）は、骨格（skeleton）→ リグの部品（autorig / rigpose）→ キャラクターへの割り当て（mapcharacter / packcharacter）→ 動き（sceneanimate / rigpose の変換）の順。"
-            "APEX のグラフの中身は、このツールでは編集できないので、APEX のSOPノードを接続して構成する。確かめ方: 最終ノードが cook でエラーなし、"
-            "inspect_geometry で関節（点）の数・階層（name 属性）が想定どおり、frame を変えて、関節の位置・回転が変わること（動かしたときに、メッシュが追従すること）。"
-            "実機でしか分からない見た目の品質（変形の破綻）は、view_viewport で frame を変えて見る"
+            T("review.topic.rig")
         ),
         (
             ("KineFX / APEX のノードを使っている", lambda ops, log: _any_type(ops, r"kinefx|apex|skeleton|rigpose")),

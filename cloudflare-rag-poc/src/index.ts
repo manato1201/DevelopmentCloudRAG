@@ -21,6 +21,9 @@ import { handlePilotSummary } from "./pilotStats";
 import { handleReferenceDelete, handleReferenceEntry, handleReferenceIndex, handleReferenceMedia, handleReferenceMediaPut, handleReferencePut } from "./reference";
 import { handlePilotBasics, handlePilotConfig, handlePilotPlan, handlePilotProfile, handlePilotSessionEnd, handlePilotSessionReset, handlePilotSessionStart, handlePilotTasks } from "./pilotTasks";
 import { handlePresetList, handlePresetSave, handlePresetDelete } from "./presets";
+import { handleBudgetRequest, handleBudgetRequestDecide, handleBudgetRequestList, handleMyBudgetRequests } from "./budgetRequests";
+import { handleTutorialRecordGet, handleTutorialRecordList, handleTutorialRecordSubmit } from "./tutorialRecords";
+import { handlePromptPackList, handlePromptPackPut } from "./promptPack";
 import { handleThreadList, handleThreadGet, handleThreadRename, handleThreadDelete } from "./threads";
 import { handleKnowledgeGaps } from "./insights";
 import { handleListStaging, handleSetStaging, handleRemoveStaging, handleStagingDocs, handlePromoteStaging } from "./staging";
@@ -516,6 +519,24 @@ export default {
           return await handleMyGrowthReset(req, env, user);
         case "/me/budget":
           return await handleMyBudget(req, env, user);
+        case "/me/budget/request":
+          return await handleBudgetRequest(req, env, user);
+        case "/me/budget/requests":
+          return await handleMyBudgetRequests(req, env, user);
+        case "/admin/budget-requests/list":
+          return await handleBudgetRequestList(req, env, user);
+        case "/admin/budget-requests/decide":
+          return await handleBudgetRequestDecide(req, env, user);
+        case "/tutorial-records/submit":
+          return await handleTutorialRecordSubmit(req, env, user);
+        case "/admin/tutorial-records/list":
+          return await handleTutorialRecordList(req, env, user);
+        case "/admin/tutorial-records/get":
+          return await handleTutorialRecordGet(req, env, user);
+        case "/admin/prompt-pack/put":
+          return await handlePromptPackPut(req, env, user);
+        case "/admin/prompt-pack/list":
+          return await handlePromptPackList(req, env, user);
         default:
           return json(404, { error: `未定義のエンドポイントです: ${url.pathname}` });
       }

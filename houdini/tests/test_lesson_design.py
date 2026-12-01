@@ -128,6 +128,7 @@ class DesignLessonTest(unittest.TestCase):
 
 
 class PlanSectionTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_section_with_plan_has_chapters_and_rules(self) -> None:
         plan = ld.validate_plan(GOOD_PLAN)
         text = ld.plan_section(plan, "applied")
@@ -136,6 +137,7 @@ class PlanSectionTest(unittest.TestCase):
         self.assertIn("教え方のルール", text)
         self.assertIn("✅ 確認ポイント", text)
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_section_without_plan_still_teaches(self) -> None:
         text = ld.plan_section(None, "basic")
         self.assertIn("レッスン1", text)
@@ -209,6 +211,7 @@ class AgentAssemblyTest(unittest.TestCase):
         agent.executor = None
         return agent
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_template_formats_with_lesson_section(self) -> None:
         text = self.ta._SYSTEM_PROMPT_TEMPLATE.format(
             sandbox_path="/obj/x", kb_label="kb", rag_context="r", common_node_types="c", level="basic",

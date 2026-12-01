@@ -47,6 +47,7 @@ class EffortTest(unittest.TestCase):
 
 
 class FastSectionTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_the_section_asks_for_batched_calls_and_short_text(self) -> None:
         text = ta.FAST_MODE_SECTION
         self.assertIn("高速モード", text)
@@ -59,6 +60,7 @@ class FastSectionTest(unittest.TestCase):
         agent._doc_client = None
         return agent
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_the_system_prompt_has_the_section_only_in_fast_mode(self) -> None:
         for fast in (True, False):
             agent = self._agent(fast)

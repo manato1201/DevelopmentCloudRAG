@@ -554,6 +554,7 @@ class DisplayInTheMiddleTest(unittest.TestCase):
 class CommonNodeListTest(unittest.TestCase):
     """生成の指示の「よく使うノード」に、Tab メニューに出ないノードを載せない（hython 22.0.506 で確かめた: mountain::2.0・pyrosolver::2.0 は非推奨）。"""
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_no_deprecated_node_is_recommended(self) -> None:
         import tutorial_agent as ta
 

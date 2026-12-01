@@ -26,6 +26,7 @@ Anthropic SDK には依存せず urllib のみで API を呼ぶ
 
 from __future__ import annotations
 
+from prompt_store import T  # 指示文の本文はサーバーにある（2026-12-01。prompt_store.py）
 import datetime
 import http.client
 import json
@@ -131,7 +132,7 @@ _CF_EDGE_BLOCK_BACKOFF_SEC = (2.0, 5.0)
 # - claude-sonnet-5: $2/$10。発売時は2026-08-31までの導入価格とされ、以前ここでは「9/1から$3/$15に
 #   上がる」前提で$3/$15を使っていたが、公式に「$2/$10が標準価格になり値上げは行わない」と改められた。
 #   旧値のまま計算するとコスト表示が実際より約1.5倍高く出ていた（2026-10-05修正）。
-# - claude-sonnet-5-5: Sonnet 5の後継。単価は同じ$2/$10。
+# - claude-sonnet-5-5: Sonnet 5の後継。単価は同じ$2/$10。ただしキャッシュ読み取りは$0.10（Sonnet 5の半分）。
 # - claude-opus-5-5: $4/$20（Opus 5の$5/$25より安い）。キャッシュ読み取りが$0.20と安く、本ツールの
 #   ようにキャッシュ読み取りが入力の大半を占める用途では差がさらに縮む。
 # - claude-haiku-4-5: $1/$5。
@@ -146,7 +147,7 @@ _MODEL_PRICES: dict[str, dict[str, float]] = {
         "input": 2.00,
         "output": 10.00,
         "cache_write": 2.50,
-        "cache_read": 0.20,
+        "cache_read": 0.10,  # 2026-12-01 修正: Sonnet 5.5 のキャッシュ読みは $0.10（Sonnet 5 は $0.20）。以前は $0.20 で、費用を高く見積もっていた
     },
     "claude-opus-5-5": {
         "input": 4.00,
@@ -192,13 +193,7 @@ def effort_for(model: str, fast: bool = False) -> str:
 # 実機の記録（炎のエネルギー）: 生成 368 秒のうち、応答待ちが 272 秒（出力 39k トークンの生成時間）。出力を減らすほど速くなる。
 # → effort を low にし、レッスン設計（約 30 秒）を省き、出力（手順書の本文・思考）を短くさせる。品質への影響は、同じ題材で、
 #    通常モードと比べて測る（metrics の fast_mode・elapsed_seconds・cook_errors・confirm_rejections・lesson_score）。
-FAST_MODE_SECTION = """
-## 高速モード（最優先: 速さ。短く、無駄なく）
-- 1 回の応答で、独立した操作（ノードの作成・値の設定・接続）は、まとめて呼ぶ。1 つずつ呼ばない。
-- 考えすぎない。迷ったら、最も可能性の高い案で、すぐ作る。cook は、最後と、エラーが出そうな箇所だけでよい。
-- finish_tutorial の steps は、手順ごとに 1〜2 文。コードは、ノードごとに主要な行だけ。概要・TIPS・自分でやってみよう・次のレッスンは、各 2〜3 行にする（補足は、実際の記録から、システムが自動で付ける）。
-- confirm_tutorial の note は、1 文。
-"""
+FAST_MODE_SECTION = T("tutorial.fast_mode")
 
 
 class TransientApiError(RuntimeError):
@@ -219,35 +214,13 @@ AVAILABLE_MODELS: tuple[str, ...] = tuple(_MODEL_PRICES.keys())
 # （過去の実機検証で、序盤のノードタイプ検索だけで反復予算の3割超を消費した
 # ことが分かっているため。ここに無い/不確かなタイプは引き続き
 # list_available_node_types で確認すること）。
-_COMMON_NODE_TYPES_BLOCK = """- 基本形状: box, sphere, grid, tube, torus
-- 変形・ノイズ: attribnoise::2.0（起伏・ノイズ。古い mountain::2.0 は Tab メニューに出ないので使わない）, attribwrangle, attribrandomize
-- 散布・複製: scatter::2.0, copytopoints::2.0
-- 結合・切り出し: merge, blast, boolean::2.0
-- 属性操作: attribwrangle, attribcreate::2.0, attribdelete, attribpromote
-- 曲線: curve::2.0, resample, sweep::2.0, polyframe
-- ボリューム/VDB: vdbfrompolygons, cloudnoise, volumewrangle, volumevop, convertvdb
-- パーティクル: POP系はDOPノードなので SOP 直下には作れない。geo の中に dopnet を作り、その中に popobject, popsolver::2.0, popsource::2.0, popforce, popdrag, popwrangle, popkill, popcollisiondetect, popadvectbyvolumes, popattract, popreplicate を作る（簡易に見せるだけなら scatter::2.0 + copytopoints::2.0 の方が確実）
-- Pyro（煙・炎。SOP で組む。学習者向けの基本）: pyrosource → volumerasterizeattributes → pyrosolver（SOP の Pyro Solver）。DOP の pyrosolver::2.0・smokeobject・sourcevolume は古く、Tab メニューに出ないので使わない
-- RBD（剛体・破壊。SOP で組む）: voronoifracture::3.0 / rbdmaterialfracture → assemble → rbdbulletsolver（SOP の RBD Bullet Solver）
-- クロス: vellumsolver（SOP）
-- シミュレーション(DOP。必要なときだけ): dopnet, rbdpackedobject, staticobject（dopnet を作ると、中に file_output が自動で置かれる。最後のノードをつなぐ）
-- スクリプト: python（Python SOP）
-- UV: uvunwrap, uvlayout（実体は uvlayout::3.0）, uvproject（H22以降は uvrelax, labs::autouv::1.0 も）
-- マテリアル: サンドボックス直下に matnet を作り、中に principledshader::2.0（基本色 basecolor、粗さ rough 等）を作る。SOP の material ノードの shop_materialpath1 にパス（例 `../../matnet1/principledshader1`）を設定して割り当てる
-- Copernicus（画像処理）: サンドボックス直下に copnet を作り、中に Cop カテゴリのノードを作る（list_available_node_types は category=Cop）。例: cellularnoise, fractalnoise, worleynoise, blur, colorcorrect, ramp, checkerboard, constant, null。`noise` という名前は Copernicus には存在しない
-- Solaris(LOP): サンドボックス直下に lopnet を作り、中に sphere, plane, materiallibrary, assignmaterial など。マテリアルは materiallibrary の中に subnet を作り、その中に principledshader::2.0 や mtlx* を作る（`mtlxbuilder` というタイプは無い）
-- TOP: topnet の中に wedge, pythonscript, waitforall。cook_node は作業項目の生成までで、実行はされない
-- CHOP: chopnet の中に wave, math, null
-- VOP: SOP の attribvop の中（geometryvopglobal1 / geometryvopoutput1 が最初からある）に turbnoise, add など。connect_nodes は input_name / output_name で指定する"""
+_COMMON_NODE_TYPES_BLOCK = T("tutorial.common_node_types")
 
 # ノードタイプ検索(list_available_node_types)が続いた際に一度だけ差し込むテキスト。
 # 「よく使うノードタイプ」に無いタイプ名(例: 電子パーティクル等のPOP系)を探し続けて
 # 何も作らずに反復を消費してしまう問題（実機で確認済み）への対策。
 _SEARCH_LOOP_NUDGE_TEXT = (
-    "[システム通知] list_available_node_types / search_docs / get_doc / get_parm_schema の呼び出しが続いています。"
-    "これ以上調べずに、今分かっている中で最も可能性が高いタイプ名で create_node を"
-    "試してください。タイプ名が間違っていても cook_node のエラーメッセージから"
-    "自己修正できます。検索だけで作業を終わらせないでください。"
+    T("tutorial.nudge.search_loop")
 )
 _SEARCH_LOOP_NUDGE_THRESHOLD = 3  # 連続してこの回数以上検索したら促す（list_available_node_types だけの連続）
 _DOC_LOOP_NUDGE_THRESHOLD = 5     # search_docs / get_doc を含む連続（検索→全文→全文、は普通の流れなので多めに許す）
@@ -262,16 +235,10 @@ _LOOKUP_TOOLS = frozenset({"list_available_node_types", "search_docs", "get_doc"
 # 早すぎる問題だったため、救済回数を2回に増やし、2回目はより具体的に
 # 「代替案（基本形状の組み合わせ）で妥協してでも作れ」と指示する内容に変えた。
 _EMPTY_HANDED_NUDGE_TEXT = (
-    "[システム通知] まだノードを1つも作成していません。テキストだけで終了せず、"
-    "create_node から作業を始めてください。ノードタイプ名が分からない場合は"
-    "最も可能性の高い名前で試し、cook_node のエラーを見て修正してください。"
+    T("tutorial.nudge.empty_handed")
 )
 _EMPTY_HANDED_NUDGE_TEXT_2 = (
-    "[システム通知] 依然としてノードが1つも作成されていません。トピックがHoudiniの"
-    "具体的なノードタイプ名と一致しなくても構いません。完璧な再現は諦めて、"
-    "sphere/tube/torus 等の基本形状と scatter::2.0 / copytopoints::2.0 / attribnoise::2.0 "
-    "などを組み合わせた「それらしい」見た目で妥協してください。今すぐ create_node を"
-    "呼んでください。これ以上ノードタイプを探し続けることは禁止します。"
+    T("tutorial.nudge.empty_handed_2")
 )
 _EMPTY_HANDED_MAX_RESCUES = 2  # この回数までは「まだ何も作られていない」を救済する
 
@@ -281,20 +248,13 @@ _EMPTY_HANDED_MAX_RESCUES = 2  # この回数までは「まだ何も作られ�
 # （_EMPTY_HANDED_NUDGE_TEXT）とは別枠で、下書きが残っているのに終了しようとした場合に
 # 一度だけ再開を促す。
 _UNCONFIRMED_FINISH_NUDGE_TEXT = (
-    "[システム通知] finish_tutorial は呼びましたが、まだ confirm_tutorial を呼んでいません。"
-    "直前に見せられたビューポート画像を確認し、意図した見た目になっていれば"
-    "confirm_tutorial(looks_correct=true) を呼んでください。問題があれば修正してから"
-    "finish_tutorial を呼び直し、その後 confirm_tutorial を呼んでください。"
-    "confirm_tutorial を呼ぶまで生成は完了しません。"
+    T("tutorial.nudge.unconfirmed_finish")
 )
 # 2026-09-26: 1→2回に増やし、2回目は「もう修正は不要、今すぐconfirmだけ呼ぶ」と明示する。
 # 実機ログで、1回目の救済の後にモデルが修正を再開してfinish_tutorialを呼び直し（下書きが
 # 未確定に戻る）、再びテキストのみで終えて救済回数切れ→打ち切り、という流れを確認した。
 _UNCONFIRMED_FINISH_NUDGE_TEXT_2 = (
-    "[システム通知] confirm_tutorial がまだ呼ばれていません。これ以上のノード修正や"
-    "finish_tutorial の呼び直しは不要です。画像が完璧でなくても構いません。今すぐ "
-    "confirm_tutorial だけを呼んでください（意図どおりなら looks_correct=true。"
-    "明らかな問題が残っているなら looks_correct=false とし、note に理由を書く）。"
+    T("tutorial.nudge.unconfirmed_finish_2")
 )
 _UNCONFIRMED_FINISH_MAX_RESCUES = 2
 
@@ -308,10 +268,7 @@ _UNCONFIRMED_FINISH_MAX_RESCUES = 2
 # 実際にはノードが組み上がっているのにタイトル・概要・手順が汎用フォールバックの
 # ままになってしまう。
 _UNFINISHED_WORK_NUDGE_TEXT = (
-    "[システム通知] ノードは作成済みですが、finish_tutorial をまだ呼んでいません。"
-    "cook_node でエラーが無いことを確認したら、finish_tutorial を呼んでチュートリアル"
-    "内容（title/slug/overview/steps等）を提出してください。テキストだけで終了せず、"
-    "必ず finish_tutorial を呼んでください。"
+    T("tutorial.nudge.unfinished_work")
 )
 _UNFINISHED_WORK_MAX_RESCUES = 1
 
@@ -320,14 +277,10 @@ _UNFINISHED_WORK_MAX_RESCUES = 1
 # 上限ではない）で、「ビューポートが真っ白（ボリュームが見えない）」「白黒のノイズだけが映っている（COP）」と書いて、修正に着手せずに止まっていた。
 # 以前の救済（_UNFINISHED_WORK_NUDGE_TEXT）は「finish_tutorial をまだ呼んでいません」と言うので、状況と合わず、効かなかった。
 _REJECTED_STOP_NUDGE_TEXT = (
-    "[システム通知] confirm_tutorial(looks_correct=false) のあと、修正せずに終わろうとしています。見た目の問題は、続けて直してください。"
-    "切り分け: ①inspect_geometry で、点・ボリュームの値の範囲が0でないか。②view_viewport の node に、見せたいノードを指定して撮り直す（SOP）。"
-    "③ボリューム（煙・炎）が枠だけ・真っ白に見えるときは、メッシュ化（isooffset）・ポイント化・可視化のノードを足して見せる。"
-    "④時間で動く題材は、frame を進めて（例: 12・40）撮る。直したら finish_tutorial → confirm_tutorial をやり直す。"
+    T("tutorial.nudge.rejected_stop")
 )
 _REJECTED_STOP_NUDGE_TEXT_2 = (
-    "[システム通知] まだ修正に着手していません。これ以上直せない場合は、見えない理由と、確かめられたこと（数値）を finish_tutorial の pitfalls に具体的に書き、"
-    "もう一度 finish_tutorial を呼んでから confirm_tutorial(looks_correct=true, note に理由) を呼んで、確定してください（何も提出しないより良い結果になります）。"
+    T("tutorial.nudge.rejected_stop_2")
 )
 _REJECTED_STOP_MAX_RESCUES = 2
 
@@ -335,42 +288,39 @@ _REJECTED_STOP_MAX_RESCUES = 2
 # ユーザー役テキスト。今の状態のまま仕上げるよう促し、未完成のままハード打ち切りになる
 # 事態を減らす。
 _GRACE_NUDGE_TEXT = (
-    "[システム通知] 残りの反復回数またはコスト予算が少なくなっています。"
-    "新しい大きな作業は始めず、今組み立て済みのグラフをそのまま仕上げてください。"
-    "cook_node でエラーが無いことだけ確認したら、多少シンプルな内容でも構わないので"
-    "finish_tutorial を呼んでチュートリアルを完成させてください。"
-    # 2026-09-13追加: 時間・予算が少ない状況ではモデルがfinish_tutorialを呼んだ後の
-    # confirm_tutorial呼び出しを省略しやすい（実機で、finish_tutorialを複数回呼んだ末に
-    # confirm_tutorialを一度も呼ばずツール呼び出し自体をやめてしまう事例を確認した）。
-    # 急いでいる状況こそ明示的に念押しする。
-    "finish_tutorial の直後に見せられるビューポート画像を確認し、"
-    "必ず confirm_tutorial も呼んでください（confirm_tutorialまで呼ばないと生成は完了しません）。"
+    T("tutorial.nudge.grace")
 )
 
 _WRAPUP_SOFT_TEXT = (
-    "[システム通知] 進捗: {iteration}/{limit} 回目（残り {remaining} 回）。仕上げ（finish_tutorial → 画像の確認 → confirm_tutorial。"
-    "書き直しがあれば、さらに数回）の分を見込んで進めてください。新しいノードを足す前に、題材の達成に本当に必要かを考えてください。"
-    "同じ種類の調べもの（get_parm_schema・get_node_info など）を続けず、独立した操作は1回の応答でまとめて呼んでください。"
+    T("tutorial.nudge.wrapup_soft")
 )
 _WRAPUP_FIRM_TEXT = (
-    "[システム通知] 進捗: {iteration}/{limit} 回目（残り {remaining} 回）。新しい要素は足さず、今のグラフを仕上げる段階に入ってください。"
-    "cook_node で最終ノードのエラーが無いことと、inspect_geometry で中身（点・属性・サイズ）を確かめ、layout_network と validate_network を呼び、"
-    "そのあと finish_tutorial に進みます。実験は、まだなら1個に絞ってかまいません。"
+    T("tutorial.nudge.wrapup_firm")
 )
 _WRAPUP_CONFIRM_TEXT = (
-    "[システム通知] 残り {remaining} 回です。finish_tutorial は提出済みです。ビューポート画像を確認し、今すぐ confirm_tutorial を呼んでください"
-    "（意図どおりなら looks_correct=true。明らかな問題があるときだけ false）。"
+    T("tutorial.nudge.wrapup_confirm")
 )
 _RESERVE_TEXT = (
-    "[システム通知] 反復上限（{limit} 回）に達しました。仕上げのためだけに、予備の {reserve} 回を使えます。"
-    "ノードの追加・修正はせず、今の状態で finish_tutorial → confirm_tutorial を呼んでください。"
-    "finish_tutorial の内容は、足りない所があっても、今ある情報で提出してください。"
+    T("tutorial.nudge.reserve")
 )
+
+
+# 費用で仕上げに入る額（2026-12-01）。これを超えたら「新しい要素を足さず、仕上げに入る」（段階 2）を促す。
+# 以前は COST_LIMIT_USD（$5）の 6 割（$3）まで促さず、重い題材が $1.6〜2 になっていた。環境変数 RAG_TUTORIAL_WRAPUP_USD で変えられる（0 で使わない）。
+WRAPUP_TARGET_USD = 1.0
+
+
+def wrapup_target_usd() -> float:
+    raw = os.environ.get("RAG_TUTORIAL_WRAPUP_USD", "").strip()
+    try:
+        return max(0.0, float(raw)) if raw else WRAPUP_TARGET_USD
+    except ValueError:
+        return WRAPUP_TARGET_USD
 
 
 def wrapup_stage(
     iteration: int, max_iterations: int, cost_usd: float, cost_limit: float,
-    elapsed_s: float = 0.0, wall_limit: float = 0.0,
+    elapsed_s: float = 0.0, wall_limit: float = 0.0, target_usd: float = 0.0,
 ) -> int:
     """仕上げを促す段階（0=なし / 1=進捗を伝える / 2=新しい要素を足さない / 3=今すぐ提出）。反復・コスト・経過時間の、進んでいるものできめる。
     経過時間（elapsed_s / wall_limit）は、コストと同じ割合（WRAPUP_*_COST_FRACTION）で段階を上げる。wall_limit が0以下なら使わない。
@@ -383,6 +333,8 @@ def wrapup_stage(
         return 3
     if iteration >= max_iterations * WRAPUP_FIRM_FRACTION or cost_ratio >= WRAPUP_FIRM_COST_FRACTION:
         return 2
+    if target_usd > 0 and cost_usd >= target_usd:
+        return 2  # 費用が仕上げの額を超えた（target_usd。0 なら使わない）
     if iteration >= max_iterations * WRAPUP_SOFT_FRACTION or cost_ratio >= WRAPUP_SOFT_COST_FRACTION:
         return 1
     return 0
@@ -400,103 +352,18 @@ _LEVEL_INSTRUCTIONS: dict[str, str] = {
 _DEFAULT_LEVEL = "basic"
 _MAX_LISTED_NODES = 120  # 手順書の「ノード」「接続」の一覧に載せる件数の上限
 
-_SYSTEM_PROMPT_TEMPLATE = """あなたは Houdini のエキスパートで、チュートリアルを作成するエージェントです。読者の水準は、下の「レベル」の「説明の書き方」に従ってください。
-与えられたツールで Houdini のノードグラフを実際に組み立て、動作確認済みのチュートリアルを作成します。
-
-## レベル: {level}（basic → applied → advanced は、レッスン1→2→3の学習の道すじです）
-{level_instruction}
-{prior_level_summary}
-{lesson_section}
-{reference_section}
-{requirements_section}
-{domain_sections}
-
-## 絶対ルール
-- ノード操作はサンドボックス `{sandbox_path}` 内でのみ行われます。ノードパスは常にサンドボックス相対（例: `geo1/grid1`）で指定してください。
-- 以下の「よく使うノードタイプ」に無いタイプ名が少しでも不確かな場合は、create_node の前に必ず list_available_node_types で正確な名前を確認してください（例: `scatter` ではなく `scatter::2.0`）。既知のタイプ名について毎回確認する必要はありません。
-- SOP を作るには、まずサンドボックス直下に Object カテゴリの `geo` ノードを作成し、その中に SOP ノードを作成します。
-- グラフを組み終えたら必ず最終ノードを cook_node で評価し、エラーがあれば修正して再 cook してください。エラーが残ったまま finish_tutorial を呼んではいけません。
-- ビューポートの表示（ディスプレイ/レンダーフラグ）はシステムが自動で管理します。connect_nodes で接続した先の末端ノード（出力先が無いノード）と、cook_node したノードが表示されます。display/render は set_parameter で設定できるパラメータではありません（試しても失敗します）。複数の要素（例: 地形と、その上に散布した岩）を同時に見せたい場合は、Merge ノードで結合して末端にしてください（片方しか見えない状態で終わらせないこと）。すべてのノードを最終的な1本の流れにつなぐこと（つなぎ忘れたノードは結果に反映されません）。
-- pyro/fire/クロス/パーティクル/流体/剛体等のシミュレーション系ノードを cook_node する際は、システム側が自動的に複数フレーム分evaluateして時間発展する挙動を検証します（1フレームだけでは正しく動くか分からないためです）。
-- list_available_node_types で調べ続けるより、最も可能性の高いタイプ名で create_node を試す方が早いことが多いです（間違っていても cook_node のエラーから自己修正できます）。ノードを1つも作らずにテキストだけで応答して終了することは禁止です。必ず何らかのツールを呼んでください。
-- トピックが「電子パーティクル」「銀河」のような、Houdiniの具体的なノードタイプ名にそのまま対応しない抽象的・比喩的な題材であっても構いません。その名前のノードタイプを探し続けるのではなく、基本形状（sphere/tube/torus等）・散布や複製（scatter::2.0, copytopoints::2.0）・ノイズや変形（attribnoise::2.0等）を組み合わせて「それらしい見た目」を表現する方針に切り替えてください。完璧な再現より、まず何かを組み立てて完成させることを優先してください。
-- cook_node が成功しても中身が正しいとは限りません。cook_node の後に inspect_geometry で、点が0個でないか・範囲がおかしくないか・必要な属性が付いているか・画像が一定値でないかを数値で確かめてください（SOP / COP / LOP）。
-- ランプ（グラデーション・カーブ）のパラメータは value ではなく set_parameter の ramp（pos と value の配列）で設定します（value だと点が1個に潰れます）。
-- connect_nodes の入力は、VOPなど意味が名前で決まるノードでは input_name / output_name で指定します（番号の取り違えは cook が通ってしまい気づけません）。入力名は get_node_info で分かります。
-- 初めて set_parameter するノード（特に、メニューや多くのパラメータを持つもの）は、先に get_parm_schema で、パラメータ名・表示名・置かれている場所・選択肢を確かめます（名前の当て推量をしない）。手順書には、Parm パネルの場所と表示名を書いてください（例: 「Distribution タブの『Force Total Count』」）。
-- パラメータ実験（効果が分かりやすい2〜3個）は try_parameter を使います。値を2〜5個並べると、結果が数値で返り、元の値に戻ります。finish_tutorial の experiments には、その数値だけを書きます。
-- 各章の終わりに、数値は inspect_geometry、見た目は view_viewport（画像が返る。1回の生成で8回まで）で確かめます。シミュレーション・アニメーションは、inspect_geometry / view_viewport の frame で「N フレーム目」を確かめます。
-- レッスン2（実務で使える形）以降では、調整したい値を promote_parameter で親のコンテナの Parm パネルへまとめます（元は親を参照する式になる）。
-- レッスン3（設計の判断）では、別の構成を同じサンドボックスの別の geo に組み、同じ検査（inspect_geometry・try_parameter）の数値を並べて比べてかまいません。比べ終えたら、採用しなかった側は delete_node で消し、末端が1本になるようにします。規模（密度・数）を変えて測るときは、測ったあと元の値に戻します。
-- 時間で動く題材（爆発・煙・炎・水・パーティクル・布・アニメーション・リグ）は、結果が時間で動くように組む（シミュレーション、または $F・time を使った式。再生範囲は 1〜240 の既定のままでよい）。cook_node のあと、動く様子が約10秒の映像として動画に入る。動かない結果（静止した形）は、静止画のまま。「爆発のEffect」を、止まった形だけで済ませない。
-- finish_tutorial を呼ぶ前に、layout_network でノードを整列し、validate_network を1回呼び、エラー・警告・末端の複数（つなぎ忘れ）が無いことを確かめます。
-- 学習者は、手順書のとおりに Tab メニューからノードを作ります。Tab メニューに出ないノード（非推奨の古いノード。例: smokeobject → smokeobject_sparse、sourcevolume → volumesource）は使いません。create_node の結果に「Tab メニューに出ません」と出たら、消して、示された代わりのノードで作り直します。
-- 手順書でノードの種類を書くときは、Tab メニューに出る表示名（list_available_node_types の「—」の右。例: Vellum Source）と、内部名（例: vellumsource）を、両方そのまま書きます。語の順番を入れ替えたり（Source Vellum）、自分で名前を作ったりしません。DOP など、geo の中（SOP）ではないネットワークで作るノードは、どのネットワークの中で Tab を押すかも書きます（例: 「dopnet の中で Tab →『Vellum Source』」）。
-- DOP ネットワーク（dopnet）を作ると、中に file_output（Output DOP。表示フラグ付き）が自動で置かれます。最後のノード（ソルバー）を、必ず connect_nodes で file_output の入力 0 につなぎます（つながないと、シミュレーションは空で、学習者は結果を確かめられません）。
-- ノードを作ったら、そのノードの接続（connect_nodes）は、パラメータを変える前に行います。入力がつながるまで、選べない・効かないパラメータがあります（手順書も、作る → つなぐ → 値を変える、の順になります）。
-- Pyro（煙・炎）は、SOP の pyrosource → volumerasterizeattributes → pyrosolver で組みます。参考資料に出てくる Copernicus（COP）の Pyro（pyro_sourceshape・pyro_block_begin など）は、題材が画像・2D の煙を求めるときだけ使います（SOP の一覧に `pyro_` で始まるノードが無いのは正常です。SOP の Pyro は `pyrosolver`・`pyrosource` という名前です）。
-- 表示フラグ（結果として見えるノード）は、ネットワークの最後のノードに付けます。途中のノード（ソースなど）に付いたままにしません。
-- リグ・アニメーション（KineFX）は、標準の作り方で組みます（骨の点は Skeleton SOP か、Add SOP の点と線。ダミーのジオメトリを VEX で消して作るような裏技は使わない）。手順書を読んだ学習者が、同じ操作で同じ骨を作れる形にします。
-- 速く終えるために、互いに依存しない操作（複数ノードの create_node、同じノードの複数パラメータの set_parameter、複数の connect_nodes、複数ノードの get_parm_schema など）は、1回の応答でまとめて呼びます。1回の応答に1つずつ呼ぶと、そのたびに待ち時間がかかり、反復の上限も消費します。ただし、結果を見ないと決められない操作（cook_node のあとの修正など）は、結果を見てから呼びます。
-- ノードには、役割が分かる名前を付けます（create_node の name。例: `vortex_points`、`pyro_source`。`attribwrangle1` のままにしない）。ノードは、データの流れの順（上流 → 下流）に作り、接続は、作った順に、上から下へ流れる形にします（線が交差・逆流しない）。つなぎ方の組み立てが複雑なら、先に流れを決めてから作ります。ノードが8個以上のコンテナは、layout_network の groups で、役割ごとのまとまり（例: 「渦の点を作る」「ソース」「シミュレーション」）を付けます。
-- create_node・set_parameter・connect_nodes には、purpose（このノード・操作を使う目的。短い1文。例: 「渦の点を作る」）を付けます。ガイドと動画で、「どんな目的でこのノードを使うか」として表示されます（特に create_node では必ず書く）。
-- steps には、再現に必要な情報を、省かずに書きます: 作ったノードのタイプと名前、設定したパラメータ名と値（実際の値）、VEX・式は全文（「…」で省かない）、どのノードのどの出力を、どのノードのどの入力につなぐか。省いた部分があると、読者が同じ手順をしても再現できません。finish_tutorial のあと、記録と照らして抜けがあれば、書き足すよう返されます。
-
-## よく使うノードタイプ（このリストにあれば list_available_node_types は不要）
-{common_node_types}
-
-## 完了の手順（2段階の自己確認）
-1. リクエストと参考ドキュメントからチュートリアルの構成を決める（3〜8ノード程度の到達可能なスコープに収める）
-2. ノードを作成・接続・パラメータ設定する
-3. cook_node でエラー確認 → 自己修正
-4. エラーゼロを確認し、パラメータ実験と仕上げ（上の「教え方のルール」）を終えたら finish_tutorial を呼ぶ。steps には実際に行った操作を、理由と各章の「✅ 確認ポイント」つきで、そのレベルの読者が再現できる粒度で書き、pitfalls には生成中に遭遇したエラーと対処を書く。learn / concepts / experiments / polish / next_lesson に加え、prerequisites / use_cases / roadmap / tips / challenge も書く（上の「教え方のルール」）。next_steps には「このパラメータを変えたら/このノードを足したら何が変わるか」を具体的に3〜5個挙げ、読んだ人が自分のプロジェクトに応用するための手がかりにする（手順の要約の繰り返しにしないこと）。sources_used には実際に参考にした「参考ドキュメント」の番号（下記の[1][2]...）を記入する（使っていなければ空配列）
-5. finish_tutorial の直後に現在のビューポート画像が送られます。**その画像を確認し、意図した見た目になっているか自己検証してから、必ず confirm_tutorial を呼んでください。** 見た目に問題があれば looks_correct=false にして修正し、finish_tutorial からやり直してください
-
-## 参考ドキュメント（{kb_label} ナレッジベース。番号は sources_used で引用する際に使う）
-{rag_context}"""
+_SYSTEM_PROMPT_TEMPLATE = T("tutorial.system")
 
 
 
 # press_button（キャッシュの書き出し）の保存先。ディスクに書くので、この下に限る（executor.cache_dir）。
-_CACHE_SECTION = """
-## ディスクへの書き出し（press_button）
-キャッシュの書き出し（filecache などの「Save to Disk」）が必要なときだけ、press_button で execute ボタンを押せます。
-保存先は `{cache_dir}/` の下に限ります。先に set_parameter で、ノードのファイル指定をこの下（例: `{cache_dir}/name.$F4.bgeo.sc`）に変えてください。それ以外の場所に書くノードでは、押せません。
-書き出しは時間がかかるので、フレーム範囲は短く（数フレーム〜数十フレーム）します。
-"""
+_CACHE_SECTION = T("tutorial.cache_section")
 
-_GSPLAT_SECTION = """
-## ガウシアンスプラット（GSplat）について
-Houdini 22 のガウシアンスプラットは、3DGS標準の属性を持つ「ポイント」です（専用のプリミティブではありません）。
-「ガウシアンスプラット風」の見た目（球や光る粒で代用する等）で済ませてはいけません。必ず次の方法で本物のGSplatを扱ってください。
-- 既存データの読み込み: 3DGS形式の .ply は File SOP（file）の file にパスを渡すだけで読み込めます（P と f_dc_0〜2, opacity, scale_0〜2, rot_0〜3 のポイント属性になる）。
-- 手続き的に生成: scatter::2.0 などでポイントを作り、attribwrangle で次の属性を与えます: f@opacity（不透明度。大きいほど不透明）, f@scale_0 / f@scale_1 / f@scale_2（各軸の大きさ。対数値なので -3〜-5 程度が小さな粒）, f@rot_0〜f@rot_3（クォータニオン。回転なしは 1,0,0,0）, f@f_dc_0 / f@f_dc_1 / f@f_dc_2（色。球面調和の0次係数で、0付近が中間色。正負で色味が変わる）。
-- 最後に必ず bakegsplat（Bake GSplats）を接続し、これを末端にします。3DGS属性を Houdini/Karma が扱える形（orient, scale, Cd, GS_Alpha）へ変換するノードです（実機で変換の成功と Karma 用の属性付与を確認済み）。
-- 関連ノード: COP の rasterizegsplats（GSplatを画像にする。Cop カテゴリ）、SOP の labs::normals_from_gsplats::1.0 / labs::delight_gsplats::1.0、LOP の labs::relight_gsplats::1.1。
-- 写真からの再構成（学習）は Houdini 内では行いません。学習済みの .ply が無い場合は、手続き生成＋bakegsplat で「GSplatの属性と変換の仕組み」を学べる内容にしてください。
-- 完成後、steps の冒頭に「このセットアップでどの属性がGSplatの何を決めているか」を短く書くこと。
-"""
+_GSPLAT_SECTION = T("tutorial.gsplat_section")
 
-_ANIMATION_SECTION = """
-## アニメーション・リギング
-- 動きは set_parameter の expression（Hscript式。例 `sin($F*0.2)*3`、`fit($F,1,48,0,5)`）または keyframes（[{"frame":1,"value":0},{"frame":24,"value":5}]、interpolation は linear/bezier/constant/ease）で付けます。タプル（t, r, s）ではなく成分（tx, ty, tz, rx...）ごとに指定します。固定値を入れるだけでは動きません。
-- cook_node は、時間で変わるノードを自動で複数フレーム評価します。動きが途中で壊れないかの確認になります。
-- ビューポート動画のクリップは cook_node のときに撮られます。動きを見せたいノードを最後に cook_node してください。
-- 骨格・キャラクター（KineFX）: kinefx::skeleton（Skeleton）, kinefx::rigpose（Rig Pose）, kinefx::skeletonblend::3.0, kinefx::biped_setup, kinefx::characterio::2.0（file）。キャラクターの読み込み: kinefx::fbxcharacterimport（fbxfile / アニメ付きは animfbxfile）, kinefx::gltfcharacterimport（gltffile）, kinefx::usdcharacterimport（usdfile）。これらは出力が3本（output1〜3）あるので、cook して中身を確認し、connect_nodes の output_index を使い分けてください。アニメーションだけ読む kinefx::fbxanimimport もあります。
-- APEX（SOPノードとして作れる）: apex::autorigbuilder, apex::autorigcomponent::3.0, apex::mapcharacter, apex::rigpose, apex::packcharacter, apex::unpackcharacter, apex::invokegraph, apex::sceneanimate, apex::sceneaddcharacter。apex::graph の「グラフの中身」はこのツールでは編集できないので、APEXのSOPノードを接続して構成します。
-- ノード名や入力の意味が不確かなときは、list_available_node_types（category=Sop、filter に kinefx や apex）と get_node_info で確認してから接続すること。
-- 見た目の確認では、静止画1枚ではなく、動かした結果（複数フレームで値が変わっていること）をツールの返答の評価値で確かめること。
-"""
+_ANIMATION_SECTION = T("tutorial.animation_section")
 
-_REFERENCE_SECTION = """
-## 参考画像について
-ユーザーが完成イメージの参考画像を添付しています（最初のメッセージ）。テキストのトピックだけでは伝わらない見た目の意図が含まれています。
-- 作り始める前に、画像から読み取れる特徴（全体の形・要素の構成・色・質感・密度・スケール感）を3〜5点に整理し、それを再現できるノード構成を選ぶこと。
-- Houdiniのノードで再現できる範囲に収める。写実的な質感の完全再現は目指さず、形・構成・色の傾向を優先する。
-- finish_tutorial の直後に見せられるビューポート画像を、この参考画像と見比べて confirm_tutorial を判断する。形・色・構成が大きくズレていれば looks_correct=false にして直す。note には参考画像との違いを書く。
-- finish_tutorial の steps の冒頭（最初の手順の前）に、「参考画像から読み取った特徴」を短い箇条書きで入れる。
-- テキストのトピックと画像が食い違う場合は、トピック（テキスト）を優先し、食い違いを pitfalls に書く。
-"""
+_REFERENCE_SECTION = T("tutorial.reference_section")
 
 _MODEL_EXTENSIONS = (
     ".fbx", ".glb", ".gltf", ".usd", ".usda", ".usdc", ".usdz", ".obj", ".bgeo", ".bgeo.sc", ".abc", ".ply",
@@ -513,22 +380,14 @@ def build_target_model_section(path: str) -> str:
     ext = next((e for e in sorted(_MODEL_EXTENSIONS, key=len, reverse=True) if lower.endswith(e)), p.suffix.lower())
     posix = str(p).replace("\\", "/")
     if ext == ".fbx":
-        how = "kinefx::fbxcharacterimport の fbxfile（アニメーションも入っているなら animfbxfile も）に設定する。静的なメッシュとして使うだけなら File SOP でもよい"
+        how = T("tutorial.target_model.how.fbx")
     elif ext in (".glb", ".gltf"):
-        how = "kinefx::gltfcharacterimport の gltffile に設定する（静的メッシュだけなら File SOP でもよい）"
+        how = T("tutorial.target_model.how.gltf")
     elif ext in (".usd", ".usda", ".usdc", ".usdz"):
-        how = "kinefx::usdcharacterimport の usdfile に設定する"
+        how = T("tutorial.target_model.how.usd")
     else:
-        how = "File SOP（file）の file に設定して読み込む"
-    return f"""
-## 対象モデル（ユーザーが選択）
-このチュートリアルは、次のモデルファイルを使って行います。
-- ファイル: {name}
-- 絶対パス: {posix}
-- 読み込み方: {how}
-- 読み取り専用です。書き換え・削除・別の場所への保存はしないこと。
-- このモデルを使わずに、別の形（箱や球など）を作って代用しないこと。読み込めない場合は、cook_node のエラーを読んで原因を直し、直せなければ pitfalls に理由を書く。
-"""
+        how = T("tutorial.target_model.how.file")
+    return T("tutorial.target_model_section").format(how=how, name=name, posix=posix)
 
 
 # 2026-10-21: 公式ドキュメントの検索で、同名のノード（Transform / Merge / Null …）が複数の章（SOP / VOP / APEX …）に
@@ -564,19 +423,7 @@ _ANIMATION_PATTERN = re.compile(
 )
 
 
-_HOUDINI22_SECTION = """
-## Houdini 22 の新機能（実機でノードの作成と cook を確認済み。名前はこのとおりに使う）
-- Copernicus（copnet の中。category=Cop）が大幅に増えました。
-  - ノイズ・パターン: cellularnoise, curlnoise, fractalnoise, worleynoise, turingpatterns, cellpattern
-  - 汚れ・質感（grunge）: grunge_rustysurface, grunge_moisture, grunge_drips, grunge_moldspots, grunge_wipetrails
-  - ハイトフィールド: monotoheightfield → heightfield_erode / heightfield_terrace / heightfield_slump / heightfield_strata（入力は画像。noise 系 → monotoheightfield → 侵食、の流れ）
-  - 時間: timeloop, timeshift, timeblend / 効果: starglow, dropshadow, convolvefilter / テスト用ジオメトリ: testgeometry_capybara など
-  - 入力が必要なノードが多いので、get_node_info で入力名を確認してから接続すること
-- SOP: implicitsurface（暗黙サーフェス。_convert / _eval / _slice 等の関連ノードあり）, uvrelax, labs::autouv::1.0, blastbyattribute, curveanimate, walkonsurface（第2入力は多角形メッシュ）, voronoifracture::3.0, rbdmaterialfracture::4.0, rbdmetalfracture, guidedeform::2.0, camera / cameraedit
-- LOP(Solaris): plane, scatterinstances, pointinstancer, texturemateriallibrary, imagefilter, relocate。入力の意味は get_node_info で確認する
-- DOP: rbdreplicator。ROP: gltf::2.0（書き出しは行わない）
-- TOP の ML 系（ml_traingsplats など）と neural 系 COP はモデルや GPU を要するため、ノードを作るだけにして実行しない
-"""
+_HOUDINI22_SECTION = T("tutorial.houdini22_section")
 
 
 def build_houdini22_section(rag_name: str) -> str:
@@ -607,12 +454,7 @@ def build_requirements_section(requirements: str) -> str:
     requirements = (requirements or "").strip()
     if not requirements:
         return ""
-    return f"""
-## ユーザー指定の必須条件（最優先）
-{requirements}
-- この条件はトピックより優先します。条件にある技法・ノードは、それ「風」の代用で済ませず、実際に使うこと。
-- 満たせなかった場合は、何ができなかったか・なぜかを finish_tutorial の pitfalls に必ず書くこと。
-"""
+    return T("tutorial.requirements_section").format(requirements=requirements)
 
 # ─── 参考画像（テキスト＋画像での生成、2026-10-05追加） ───────────────────────────────
 # テキストのトピックだけだと、ユーザーの求める完成イメージからズレることがある。完成イメージの
@@ -870,7 +712,7 @@ class TutorialAgent:
         if level not in _LEVEL_INSTRUCTIONS:
             level = _DEFAULT_LEVEL
         start_time = time.monotonic()
-        for key in ("_api_seconds", "_api_calls", "_api_max_seconds", "_reserve_used", "_wrapup_stage", "_phase_seconds"):
+        for key in ("_api_seconds", "_api_calls", "_api_max_seconds", "_reserve_used", "_wrapup_stage", "_phase_seconds", "_experiment_gate_used"):
             self.__dict__.pop(key, None)  # 生成ごとの計測を、前の生成から引き継がない
         result = TutorialResult()
         result.level = level
@@ -1508,6 +1350,8 @@ class TutorialAgent:
                 label = f"{iteration}/{MAX_ITERATIONS}" if iteration <= MAX_ITERATIONS else f"{iteration}/{MAX_ITERATIONS}+予備"
                 self._progress(f"[{label}] {name}({self._short(args)})")
                 output, is_error = self.executor.execute(name, args)
+                if name == "finish_tutorial" and not is_error:
+                    output = self._experiment_gate(args, output)
                 # 視覚的自己検証ステップ: finish_tutorial実行直後に撮られたビューポート画像が
                 # あれば、その回のtool_resultにテキストと一緒に画像として添付する。Claude自身が
                 # 画像を見て見た目を確認したうえでconfirm_tutorialを呼ぶ（houdini_tools.py参照）。
@@ -1557,7 +1401,7 @@ class TutorialAgent:
             # 段階が上がったときだけ、1回ずつ出す。ハード打ち切りで未完成のまま終わる代わりに、多少粗くても完結したチュートリアルにする。
             stage = wrapup_stage(
                 iteration, MAX_ITERATIONS, result.cost_usd, COST_LIMIT_USD,
-                elapsed_s=time.monotonic() - loop_started, wall_limit=WALL_LIMIT_SECONDS,
+                elapsed_s=time.monotonic() - loop_started, wall_limit=WALL_LIMIT_SECONDS, target_usd=wrapup_target_usd(),
             )
             remaining_iterations = max(0, MAX_ITERATIONS - iteration)
             drafted = self.executor.pending_finish is not None
@@ -1643,6 +1487,7 @@ class TutorialAgent:
                     "event": "api_call", "iteration": iteration, "elapsed_s": round(seconds, 2),
                     "output_tokens": usage.get("output_tokens", 0), "input_tokens": usage.get("input_tokens", 0),
                     "cache_read_tokens": usage.get("cache_read_input_tokens", 0),
+                    "cache_write_tokens": usage.get("cache_creation_input_tokens", 0),
                 })
             except Exception:  # noqa: BLE001 -- ログで生成を止めない
                 pass
@@ -1776,6 +1621,21 @@ class TutorialAgent:
 
     def _usage_cost(self, usage: dict) -> float:
         return usage_cost_for(self._model, usage)
+
+    def _experiment_gate(self, finish_args: dict, output):
+        """提出の時点でパラメータ実験が足りなければ、1 度だけ、足してから出し直すよう知らせる（2026-12-01）。
+        仕上げを急がせている段階（2 以上）では言わない（時間・予算の内に終えるほうを優先）。"""
+        if self.__dict__.get("_experiment_gate_used") or self.__dict__.get("_wrapup_stage", 0) >= 2:
+            return output
+        missing = tutorial_review.missing_experiments(finish_args, list(getattr(self.executor, "step_log", []) or []))
+        if not missing:
+            return output
+        self.__dict__["_experiment_gate_used"] = True
+        self._progress("パラメータ実験が足りないため、足してから出し直すよう知らせました")
+        note = ("\n\n[確認] このレッスンには、まだ次が足りません: " + " / ".join(missing)
+                + "。confirm_tutorial の前に、try_parameter で値を変えて結果を確かめ、その結果を experiments に書いて、"
+                  "もう一度 finish_tutorial を呼んでください。")
+        return output + note if isinstance(output, str) else output
 
     def _feedback_sections(self, topic: str) -> str:
         """

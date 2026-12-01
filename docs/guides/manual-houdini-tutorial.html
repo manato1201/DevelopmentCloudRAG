@@ -75,12 +75,12 @@
 <header class="hero">
   <span class="badge">取扱説明書（Houdini）</span>
   <h1>Houdini チュートリアル生成パネル 取扱説明書</h1>
-  <div class="meta">HTML生成: 2026-11-22（元: docs/guides/manual-houdini-tutorial.md）</div>
+  <div class="meta">HTML生成: 2026-12-01（元: docs/guides/manual-houdini-tutorial.md）</div>
 </header>
 <nav class="toc"><details open><summary>目次</summary><ol><li><a href="#1-これは何か">1. これは何か</a></li><li><a href="#2-必要なもの">2. 必要なもの</a></li><li><a href="#3-導入約5分">3. 導入（約5分）</a><ol><li><a href="#画面の構成タブとメニュー">画面の構成（タブとメニュー）</a></li><li><a href="#reference-タブノードの説明">Reference タブ（ノードの説明）</a></li><li><a href="#浮かぶパネルとパネルを-2-つ開いたとき">浮かぶパネルと、パネルを 2 つ開いたとき</a></li><li><a href="#chat-の答え方">Chat の答え方</a></li><li><a href="#chat-の回答のリンク">Chat の回答のリンク</a></li></ol></li><li><a href="#4-はじめての1本">4. はじめての1本</a></li><li><a href="#5-画面の説明tutorial-タブ">5. 画面の説明（Tutorial タブ）</a><ol><li><a href="#レベルの意味">レベルの意味</a></li></ol></li><li><a href="#6-生成結果の読み方">6. 生成結果の読み方</a><ol><li><a href="#guide-タブ手順を1つずつ案内する">Guide タブ（手順を1つずつ案内する）</a></li></ol></li><li><a href="#7-解説動画">7. 解説動画</a><ol><li><a href="#ダッシュボードの動画ページに載せる">ダッシュボードの「動画」ページに載せる</a></li></ol></li><li><a href="#8-履歴と評価ご協力のお願い">8. 履歴と評価（ご協力のお願い）</a></li><li><a href="#9-費用と上限">9. 費用と上限</a></li><li><a href="#10-データの扱い送られるもの">10. データの扱い（送られるもの）</a></li><li><a href="#11-困ったとき">11. 困ったとき</a></li><li><a href="#12-アンインストール">12. アンインストール</a></li></ol></details></nav>
 <main>
 
-<p><strong>対象:</strong> 実証実験に参加する方（企業の技術者・学生）／ <strong>版:</strong> 2026-11-17（画面構成・導入を見直し）</p>
+<p><strong>対象:</strong> 実証実験に参加する方（企業の技術者・学生）／ <strong>版:</strong> 2026-12-01（API キーだけで使える導入・自動保存・元にする形・トークンの追加申請）</p>
 <h2 id="1-これは何か">1. これは何か</h2>
 <p><a href="../images/02-tutorial-flow.svg"><img alt="チュートリアルと動画ができるまで" src="../images/02-tutorial-flow.svg" /></a></p>
 <p><em>図: チュートリアルと動画ができるまで。トピックを入れてから、ダッシュボードに載るまでの8段階。</em></p>
@@ -111,8 +111,8 @@
 <td>Windows 10 / 11（64ビット）</td>
 </tr>
 <tr>
-<td>接続先と鍵</td>
-<td>運営からお渡しする <strong>URL</strong> と <strong>API キー</strong>（1人1つ）</td>
+<td>API キー</td>
+<td>運営からお渡しする <strong>API キー</strong>（1人1つ）。接続先の URL は、パネルに最初から入っています</td>
 </tr>
 <tr>
 <td>動画を作る場合</td>
@@ -126,14 +126,15 @@
 </table></div>
 <p><strong>インストールするものは2つだけです。</strong> パネル（このマニュアル）と、動画エンジン（RAGReel）。音声（VOICEVOX など）は、<strong>入れる必要がありません</strong>。</p>
 <h2 id="3-導入約5分">3. 導入（約5分）</h2>
+<p><strong>入れるのは API キーだけです。</strong> 接続先の URL は、最初から入っています。</p>
 <ol>
 <li>配布された <strong><code>RAGReelTutorial-&lt;版&gt;.zip</code></strong> を、好きな場所に<strong>すべて展開</strong>します（zip の画面の中から開かないでください）。</li>
 <li>展開したフォルダの <strong><code>install.cmd</code></strong> をダブルクリックします（Houdini を先に起動しておく必要はありません）。</li>
-<li>聞かれたら、URL と API キーを入れます（キーは画面に表示されません）。空のまま Enter でも構いません。あとでパネルの「接続・アカウント」でも入れられます。</li>
+<li>「あなたの API キー」と聞かれたら、<strong>API キーを貼り付けて</strong>（右クリックで貼り付け）Enter を押します。キーは画面に表示されません。空のまま Enter でも構いません（あとでパネルで入れられます）。</li>
 <li>最後に出る<strong>自己診断</strong>で、<strong><code>[NG]</code> が無い</strong>ことを確認します（読み方は <a href="install-other-pc.html">install-other-pc.md</a>）。</li>
 <li><strong>Houdini を起動</strong>します（起動中だったときは、一度終了してから）。</li>
 <li>メニューの <strong>Windows → Python Panel → RAGReel Tutorial</strong>、または、ペインのタブの「＋」→「New Pane Tab Type」→（Misc の中の）<strong>RAGReel Tutorial</strong> を選びます。</li>
-<li>開いたパネルでは、ふだんは <strong>Guide</strong>・<strong>Tutorial</strong>・<strong>Chat</strong>・<strong>Movie</strong> のタブを使います。<strong>接続・履歴・設定</strong>は、右上の<strong>歯車</strong>の中にあります（次の節）。<strong>Chat タブは、接続先（Cloudflare）に繋がります</strong>。</li>
+<li>右上の<strong>ランプが緑</strong>（接続OK）なら、準備完了です。赤いときは、右上のメニュー（≡）→「<strong>接続・アカウント</strong>」で API キーを貼り付けて、「<strong>保存して接続を確認</strong>」を押します。</li>
 </ol>
 <ul>
 <li>管理者権限は要りません。</li>
@@ -211,15 +212,15 @@
 <h2 id="4-はじめての1本">4. はじめての1本</h2>
 <ol>
 <li>パネルの <strong>Tutorial</strong> タブを開きます。</li>
-<li><strong>トピック</strong>に、作りたいものを書きます（例: <code>岩を地面に散らす</code>）。</li>
+<li><strong>トピック</strong>に、作りたいものを 1 行で書きます（例: <code>岩を地面に散らす</code>）。</li>
+<li><strong>元にする形</strong>を選びます。迷ったら「<strong>おまかせ</strong>」（トピックと生成条件から、AI が決めます）。Houdini 付属の形（Rubber Toy・Pig Head など）で練習したいときは「<strong>テストジオメトリ</strong>」、自分のモデルを使うときは「<strong>指定したモデル</strong>」（ファイルを選びます）。</li>
 <li><strong>レベル</strong>は <code>basic</code> を選びます（初めての方向け。次の節を参照）。</li>
-<li><strong>生成</strong>を押します。</li>
-<li>画面の進行ログが流れます。<strong>数分かかります</strong>（目安: 2〜4分）。途中で Houdini のシーンに、<code>ai_tutorial_日付_時刻</code> というノードが作られ、AI がその中で作業します（あなたのシーンの他の部分には触りません）。</li>
-<li>完了すると、<strong>プレビュー</strong>が出ます。「<strong>レッスン品質チェック: ○○/100</strong>」の行も出ます（次の節）。</li>
-<li>内容を読んで、よければ <strong>保存</strong>を押します。<code>ドキュメント\RAGReelTutorial\localRAG\tutorials\</code> に、手順書（<code>.md</code>）とノードグラフ（<code>.json</code>）が保存されます（場所は、メニュー（≡）→「接続・アカウント」の「保存先フォルダ」。空欄なら、この場所を自動で使います）。</li>
-<li>保存すると、続けて<strong>動画の生成</strong>が始まります（動画エンジンが入っているとき）。</li>
+<li><strong>生成</strong>を押します。<strong>数分かかります</strong>（目安: 2〜5分）。Houdini のシーンに <code>ai_tutorial_日付_時刻</code> というノードが作られ、AI がその中で作業します（あなたのシーンの他の部分には触りません）。</li>
+<li>最後まで作れたものは、<strong>自動で保存</strong>されます（<code>ドキュメント\RAGReelTutorial\localRAG\tutorials\</code>）。<strong>Guide</strong> タブで、手順を 1 つずつ確かめられます。</li>
+<li>動画エンジン（RAGReel）を入れていれば、続けて<strong>動画の生成</strong>が始まり、できたら <strong>Movie</strong> タブに出ます。</li>
 </ol>
-<p><strong>直したいところがあるとき</strong>: プレビューの下の「<strong>追加指示（この結果に足して、続きを作る）</strong>」を開き、「光を青にして、粒を倍にする」のように書いて「<strong>追加指示で作り直す</strong>」を押します。前の結果（題・概要・手順の見出し）を土台に、もう一度作ります。時間と費用が、1 回分かかります。保存していない前の結果は、破棄されます。</p>
+<p><strong>直したいところがあるとき</strong>: 「<strong>追加指示（この結果に足して、続きを作る）</strong>」を開き、「光を青にして、粒を倍にする」のように書いて「<strong>追加指示で作り直す</strong>」を押します。前の結果（題・概要・手順の見出し）を土台に、もう一度作ります。時間と費用が、1 回分かかります。</p>
+<p><strong>途中で止まったとき</strong>: 「途中経過」と出たものは保存しません。トピックを具体的にする（例:「〇〇を散布する」）と、最後まで作れることが多いです。<strong>利用の上限</strong>で止まったときは、次の「トークンの追加申請」を見てください。</p>
 <h2 id="5-画面の説明tutorial-タブ">5. 画面の説明（Tutorial タブ）</h2>
 <div class="table-scroll"><table>
 <thead>
@@ -238,6 +239,10 @@
 <td>守ってほしい条件（例: <code>Pyroを使うこと</code>、<code>ノードは5個以内</code>）。最優先で守られます。</td>
 </tr>
 <tr>
+<td>元にする形</td>
+<td><strong>テストジオメトリ</strong>（Houdini 付属の形から選ぶ）／<strong>おまかせ</strong>（トピック・条件から AI が決める）／<strong>指定したモデル</strong>（選んだファイルを読み込む）</td>
+</tr>
+<tr>
 <td>レベル</td>
 <td><code>basic</code> / <code>applied</code> / <code>advanced</code>。<strong>学習の道すじ</strong>（レッスン1→2→3）です（下の表）。<strong>説明の言葉の難しさと深さ、解説動画のナレーションも段階に合わせて変わります</strong>（basic: 基本操作は分かる人向けに仕組みまで／applied: 設計の理由と代わりの方法まで／advanced: 比較・数値・壊れる条件まで）。</td>
 </tr>
@@ -246,20 +251,20 @@
 <td>チェックすると、basic → applied → advanced を続けて作り、自動保存します（<strong>費用は約3倍</strong>です）。</td>
 </tr>
 <tr>
-<td>参考画像を追加／クリップボードの画像／クリア</td>
-<td>完成イメージの画像。AI が、見た目の特徴を読み取って、近づけます。画像は AI に送られます。</td>
+<td>詳細設定 → 参考画像</td>
+<td>完成イメージの画像（最大 4 枚。選んだ画像は縮小して並びます）。AI が、見た目の特徴を読み取って、近づけます。画像は AI に送られます。</td>
 </tr>
 <tr>
-<td>対象モデルを選択</td>
-<td>アニメーション・リギング用に、FBX などのモデルを指定します。<strong>ファイルの中身は送られません</strong>（AI は Houdini の中で読み込みます）が、<strong>ファイル名と場所（パス）は、AI への指示に含まれます。</strong></td>
+<td>詳細設定 → 対象モデル</td>
+<td>FBX などのモデルを指定します（名前・形式・大きさ・場所が出ます）。<strong>ファイルの中身は送られません</strong>（AI は Houdini の中で読み込みます）が、<strong>ファイル名と場所（パス）は、AI への指示に含まれます。</strong></td>
 </tr>
 <tr>
 <td>生成</td>
-<td>開始します。</td>
+<td>開始します。最後まで作れたものは、自動で保存されます。</td>
 </tr>
 <tr>
-<td>保存／破棄</td>
-<td>プレビューを保存、または捨てます。<strong>保存を押すまで、ファイルは書き込まれません。</strong></td>
+<td>トークンの追加を申請</td>
+<td>利用の上限で止まったときだけ出ます（次の「費用と上限」）。</td>
 </tr>
 <tr>
 <td>サンドボックス削除</td>
@@ -408,7 +413,8 @@
 <h2 id="9-費用と上限">9. 費用と上限</h2>
 <ul>
 <li>1回の生成（チュートリアル＋動画）に、AI の利用料がかかります。<strong>ご負担は、ありません。</strong> 運営が、1人ごとに<strong>利用の上限（予算）</strong>を設定しています。目安は、<strong>10回分前後</strong>です。</li>
-<li>上限に達すると、「予算の上限に達しています」と出て、それ以上は生成できません。運営にご連絡ください。</li>
+<li>上限に達すると、「利用の上限に達しました」と出て、それ以上は生成できません。Tutorial タブに出る「<strong>トークンの追加を申請</strong>」ボタン（右上のメニュー（≡）の「トークンの追加を申請」でも可）で、運営に追加を申請できます。理由は任意です。<strong>運営が承認すると、使える量が戻ります</strong>（もう一度送ると、申請を書き換えます）。</li>
+<li>1 回の生成が長引いて費用がかさみそうなとき（約 1 ドル）は、AI に「新しい要素を足さず、仕上げに入る」よう促します。</li>
 <li>音声は、1日の文字数に上限があります（動画10本前後で足ります）。上限に達すると、その日は別の音声に切り替わります。</li>
 <li>「3段階連続生成」は、1回で3本分を使います。</li>
 </ul>
@@ -431,7 +437,7 @@
 </tr>
 <tr>
 <td>運営のサーバーに保存</td>
-<td>あなたの評価（👍👎・タグ・メモ）、生成の自動指標（反復回数・費用・点数など）</td>
+<td>あなたの評価（👍👎・タグ・メモ）、生成の自動指標（反復回数・費用・点数など）、<strong>保存したチュートリアルの本文と条件</strong>（トピック・生成条件・元にする形。運営が品質を確かめるため）、トークンの追加申請</td>
 </tr>
 <tr>
 <td>あなたの PC だけ</td>

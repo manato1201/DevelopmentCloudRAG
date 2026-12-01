@@ -433,6 +433,7 @@ class KatakanaFixTest(unittest.TestCase):
 # ── 台本とエージェントへの指示 ─────────────────────────────────────────────────
 
 class PromptsTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_the_script_writer_is_told_which_steps_have_a_moving_picture(self):
         steps = [
             {"step": 1, "tool": "cook_node", "result": "x を評価", "viewport_clip_frames": ["f"] * 120, "viewport_clip_fps": 12},
@@ -445,6 +446,7 @@ class PromptsTest(unittest.TestCase):
         for level in ("basic", "applied", "advanced"):
             self.assertIn("「動く映像」がある手順", vs.system_prompt(level))
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_the_agent_is_asked_to_build_moving_results_for_moving_topics(self):
         import tutorial_agent as ta
 

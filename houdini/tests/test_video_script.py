@@ -303,6 +303,7 @@ class BuildScript(unittest.TestCase):
         self.assertNotIn("サンドボックス", excerpt)
         self.assertNotIn("title:", excerpt)
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_uses_claude_output_and_passes_the_steps_without_code_for_reading(self):
         with tempfile.TemporaryDirectory() as d:
             steps = make_steps(Path(d))

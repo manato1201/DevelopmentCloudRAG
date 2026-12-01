@@ -3,7 +3,8 @@
   RAGReel チュートリアル生成パネルを、Houdini のパッケージとして導入する（2026-10-21。2026-11-17 に、実証実験の結果を受けて見直し）。
 
 .DESCRIPTION
-  1. パネルの Python ファイルを、%LOCALAPPDATA%\RAGReelTutorial\python へコピーする
+  1. パネルの Python ファイルを、%LOCALAPPDATA%\RAGReelTutorial へコピーする
+     （既定の配布物は .pyc で、houdini\python3.XXlibs へ。Houdini は自分の Python の版のものだけを読む。--source で作った配布物は python\ へ .py）
   2. パネル定義（.pypanel。薄い読み込み用）を、%LOCALAPPDATA%\RAGReelTutorial\houdini\python_panels へ置く
   3. 見つかった Houdini のバージョンごとに、Documents\houdiniXX.X\packages\ragreel_tutorial.json を書く
      （これだけで、Houdini の起動時にパネルが読み込まれる。Python Panel Editor での貼り付けは要らない）
@@ -32,7 +33,9 @@
 param(
   # 例: 22.0（22 や 22.0.504 と書いても、22.0 として扱う）。省略すると、見つかった Houdini 21 以降の、すべて
   [string]$HoudiniVersion = "",
+  # 接続先。省略すると、運営の接続先（DefaultCloudflareUrl）。利用者が入れるのは API キーだけ（2026-12-01）
   [string]$CloudflareUrl = "",
+  [string]$DefaultCloudflareUrl = "https://rag-poc.manato1201m.workers.dev",
   [string]$ApiKey = "",
   [string]$VideoExe = "",
   [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "RAGReelTutorial"),
@@ -220,7 +223,11 @@ Write-Host "RAGReel チュートリアル生成パネルを導入します"
 # ── 0. 元のファイルの確認 ─────────────────────────────────────────────
 $srcPython = Join-Path $PSScriptRoot "python"
 $srcPanel = Join-Path $PSScriptRoot "houdini\python_panels"
-if (-not (Test-Path (Join-Path $srcPython "rag_chatbot.py"))) {
+# 2026-12-01: 配布物は、Houdini の Python の版ごとの .pyc（houdini\python3.XXlibs）。ソースの .py（python\）は、--source で作ったときだけ
+$srcLibs = @(Get-ChildItem -Path (Join-Path $PSScriptRoot "houdini") -Directory -Filter "python3.*libs" -ErrorAction SilentlyContinue |
+  Where-Object { Test-Path (Join-Path $_.FullName "rag_chatbot.pyc") })
+$compiled = $srcLibs.Count -gt 0
+if (-not $compiled -and -not (Test-Path (Join-Path $srcPython "rag_chatbot.py"))) {
   Stop-Install "python\rag_chatbot.py が見つかりません。zip を『すべて展開』したフォルダの中の install.cmd から実行してください（zip の中から直接開くと、他のファイルが無いため、失敗します）。"
 }
 
@@ -262,8 +269,19 @@ if ($houdiniFolders.Count -eq 0) {
 # ── 1. ファイルのコピー ───────────────────────────────────────────────
 New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir "python"), (Join-Path $InstallDir "houdini\python_panels") | Out-Null
 $copied = 0
-Get-ChildItem -Path $srcPython -Filter *.py | ForEach-Object {
-  Copy-Item $_.FullName (Join-Path $InstallDir "python\$($_.Name)") -Force; $copied++
+# 前の版の Python ファイルを消してから置く（.py と .pyc の版が混ざると、古いほうが読まれることがある）
+Get-ChildItem -Path (Join-Path $InstallDir "python") -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in ".py", ".pyc" } | Remove-Item -Force
+Get-ChildItem -Path (Join-Path $InstallDir "houdini") -Directory -Filter "python3.*libs" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+if ($compiled) {
+  foreach ($lib in $srcLibs) {
+    $dest = Join-Path $InstallDir "houdini\$($lib.Name)"
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    Get-ChildItem -Path $lib.FullName -Filter *.pyc | ForEach-Object { Copy-Item $_.FullName (Join-Path $dest $_.Name) -Force; $copied++ }
+  }
+} else {
+  Get-ChildItem -Path $srcPython -Filter *.py | ForEach-Object {
+    Copy-Item $_.FullName (Join-Path $InstallDir "python\$($_.Name)") -Force; $copied++
+  }
 }
 Get-ChildItem -Path $srcPanel -Filter *.pypanel | ForEach-Object {
   Copy-Item $_.FullName (Join-Path $InstallDir "houdini\python_panels\$($_.Name)") -Force
@@ -340,9 +358,8 @@ Write-Step "削除用の uninstall.cmd を置きました: $uninstallCmdPath"
 
 # ── 3. 設定ファイル ───────────────────────────────────────────────────
 if (-not $NoPrompt) {
-  if (-not $CloudflareUrl) { $CloudflareUrl = Read-Host "接続先の URL（例: https://xxxx.workers.dev。あとで「接続・アカウント」でも入力できます。空のままで Enter）" }
-  if (-not $ApiKey -and $CloudflareUrl) {
-    $secure = Read-Host "あなたの API キー（入力は画面に出ません。空のままで Enter）" -AsSecureString
+  if (-not $ApiKey) {
+    $secure = Read-Host "あなたの API キー（管理者から受け取ったもの。貼り付けは右クリック。入力は画面に出ません。あとで入れるときは、空のままで Enter）" -AsSecureString
     $ApiKey = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
   }
 }
@@ -352,6 +369,7 @@ if ($loaded.Note) { Write-Step "注意: $($loaded.Note)。新しい設定で作�
 # チュートリアル生成は、Claude も検索も、接続先（Cloudflare）経由にする
 Set-ConfigValue $config "mode" "cloudflare"
 if ($CloudflareUrl) { Set-ConfigValue $config "cf_url" $CloudflareUrl.Trim().TrimEnd("/") }
+elseif ($DefaultCloudflareUrl -and (Test-Blank (Get-ConfigValue $config "cf_url"))) { Set-ConfigValue $config "cf_url" $DefaultCloudflareUrl.Trim().TrimEnd("/") }
 if ($ApiKey) { Set-ConfigValue $config "cf_api_key" $ApiKey.Trim() }
 
 # 保存先（local_bridge_dir）。空・空白だけ・欠けている・別の PC の値（存在しないドライブ）のときは、DataDir を設定する。
@@ -413,16 +431,22 @@ Write-Line ""
 Write-Line "導入の結果（自己診断。キーなどの値は表示しません）"
 
 # 4a. ファイル
-$srcFiles = @(Get-ChildItem -Path $srcPython -Filter *.py)
+if ($compiled) {
+  $srcFiles = @($srcLibs | ForEach-Object { $lib = $_; Get-ChildItem -Path $lib.FullName -Filter *.pyc | ForEach-Object { [pscustomobject]@{ Source = $_; Dest = Join-Path $InstallDir "houdini\$($lib.Name)\$($_.Name)" } } })
+  $fileWhere = "$InstallDir\houdini\python3.XXlibs"
+} else {
+  $srcFiles = @(Get-ChildItem -Path $srcPython -Filter *.py | ForEach-Object { [pscustomobject]@{ Source = $_; Dest = Join-Path $InstallDir "python\$($_.Name)" } })
+  $fileWhere = "$InstallDir\python"
+}
 $missing = @($srcFiles | Where-Object {
-  $dest = Join-Path $InstallDir "python\$($_.Name)"
-  -not ((Test-Path -LiteralPath $dest) -and ((Get-Item -LiteralPath $dest).Length -eq $_.Length))
+  -not ((Test-Path -LiteralPath $_.Dest) -and ((Get-Item -LiteralPath $_.Dest).Length -eq $_.Source.Length))
 })
-if ($missing.Count -eq 0) { Write-Check "OK" "パネルのファイル" "$($srcFiles.Count) 個（$InstallDir\python）" }
-else { Write-Check "NG" "パネルのファイル" ("足りない・合わないもの: " + (($missing | ForEach-Object { $_.Name }) -join ", ")) }
-$chatbot = Join-Path $InstallDir "python\rag_chatbot.py"
-if (Test-Path -LiteralPath $chatbot) { Write-Check "OK" "rag_chatbot.py（パネル本体）" $chatbot }
-else { Write-Check "NG" "rag_chatbot.py（パネル本体）" "$chatbot がありません" }
+if ($missing.Count -eq 0) { Write-Check "OK" "パネルのファイル" "$($srcFiles.Count) 個（$fileWhere）" }
+else { Write-Check "NG" "パネルのファイル" ("足りない・合わないもの: " + (($missing | ForEach-Object { $_.Source.Name }) -join ", ")) }
+$chatbots = @(Get-ChildItem -Path (Join-Path $InstallDir "houdini") -Directory -Filter "python3.*libs" -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName "rag_chatbot.pyc" } | Where-Object { Test-Path -LiteralPath $_ })
+$chatbots += @((Join-Path $InstallDir "python\rag_chatbot.py") | Where-Object { Test-Path -LiteralPath $_ })
+if ($chatbots.Count -gt 0) { Write-Check "OK" "rag_chatbot（パネル本体）" ($chatbots -join ", ") }
+else { Write-Check "NG" "rag_chatbot（パネル本体）" "$InstallDir に、パネル本体がありません" }
 $pypanel = Join-Path $InstallDir "houdini\python_panels\RAGReelTutorial.pypanel"
 if (Test-Path -LiteralPath $pypanel) { Write-Check "OK" "パネル定義（RAGReelTutorial.pypanel）" $pypanel }
 else { Write-Check "NG" "パネル定義（RAGReelTutorial.pypanel）" "$pypanel がありません" }
@@ -441,7 +465,8 @@ foreach ($h in $houdiniFolders) {
     $homeValue = ($pkg.env | Where-Object { $_.PSObject.Properties.Name -contains "RAGREEL_TUTORIAL_HOME" } | Select-Object -First 1).RAGREEL_TUTORIAL_HOME
     if (-not $pkg.enable) { $status = "NG"; $detail = "enable が false です" }
     elseif ($homeValue -ne $home_) { $status = "NG"; $detail = "RAGREEL_TUTORIAL_HOME が導入先と違います" }
-    elseif (-not (Test-Path -LiteralPath (Join-Path $homeValue "python\rag_chatbot.py"))) { $status = "NG"; $detail = "指す先に rag_chatbot.py がありません" }
+    elseif (-not ((Test-Path -LiteralPath (Join-Path $homeValue "python\rag_chatbot.py")) -or
+                  @(Get-ChildItem -Path (Join-Path $homeValue "houdini") -Directory -Filter "python3.*libs" -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName "rag_chatbot.pyc") }).Count -gt 0)) { $status = "NG"; $detail = "指す先にパネル本体（rag_chatbot）がありません" }
     elseif (-not (Test-Path -LiteralPath (Join-Path $homeValue "houdini\python_panels\RAGReelTutorial.pypanel"))) { $status = "NG"; $detail = "指す先にパネル定義がありません" }
     else { $detail = $pkgFile }
   } catch { $status = "NG"; $detail = "$pkgFile を読めません" }
@@ -491,8 +516,8 @@ Write-Line "次の手順で使います。"
 Write-Line "  1. Houdini を起動（すでに起動しているときは、一度終了して起動し直す）"
 Write-Line "  2. 「Windows メニュー → Python Panel → RAGReel Tutorial」、または、ペインのタブの「＋」→ New Pane Tab Type →（Misc の中の）「RAGReel Tutorial」を選ぶ"
 Write-Line "  3. 開けない・見つからないときは、Houdini の Python Shell で  import rag_chatbot  を実行して、出た内容を確認する（導入手順の「困ったとき」を参照）"
-Write-Line "  4. パネル右上のメニュー（≡）→「接続・アカウント」で、接続先の URL と API キーが入っていることを確認する"
-if (-not $CloudflareUrl -or -not $ApiKey) { Write-Line "     ※ この導入では、URL または API キーを入力していません。「接続・アカウント」で入力してください（すでに入っているなら、そのままで構いません）。" }
+Write-Line "  4. パネル右上のランプが緑（接続OK）なら、すぐ使えます。赤いときは、右上のメニュー（≡）→「接続・アカウント」で API キーを貼り付けて「保存して接続を確認」を押す"
+if (-not $ApiKey) { Write-Line "     ※ この導入では、API キーを入力していません。「接続・アカウント」で入力してください（すでに入っているなら、そのままで構いません）。" }
 Write-Line "  削除するときは、Windows の「設定 → アプリ → インストールされているアプリ」で RAGReel Tutorial を選ぶ（設定ファイルと生成物は残ります）"
 Write-Line "  この結果は、次のファイルにも書きました: $(Join-Path $InstallDir 'install_report.txt')"
 

@@ -220,6 +220,7 @@ class AssembleKeepsTargetsTest(unittest.TestCase):
         self.assertIn("geo1/noise1", prompt)
         self.assertIn("Points", prompt, "the menu label is given, not just the number")
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_prompt_demands_targets_labels_and_delete_wording(self) -> None:
         prompt = vs.system_prompt("basic")
         for phrase in ("対象（ノード名と、変えるパラメータの表示名）を必ず言う", "数字で言わない", "「〇〇を消します」", '"purpose"'):

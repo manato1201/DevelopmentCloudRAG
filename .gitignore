@@ -43,3 +43,6 @@ build/*.log
 # 作業用の一時ファイル・ログ・退避（2026-11-21）
 build/_*
 build/*.log
+
+# Claude への指示文の本文（2026-12-01）。サーバー（Worker の D1）にだけ置く。scripts/prompt_pack.py publish で送る
+houdini/prompt_pack/

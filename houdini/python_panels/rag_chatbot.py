@@ -68,7 +68,7 @@ try:
 except ImportError:
     _TUTORIAL_AVAILABLE = False
 
-from rag_client import RAGClient, migrate_config as _migrate_config
+from rag_client import DEFAULT_CF_URL as _DEFAULT_CF_URL, RAGClient, migrate_config as _migrate_config
 from panel_info import ANSWER_MODE_CHOICES as _ANSWER_MODE_CHOICES, EXPLAIN_CHOICES as _EXPLAIN_CHOICES, has_guess as _has_guess, normalize_answer_mode as _normalize_answer_mode, format_explain as _format_explain, format_growth as _format_growth, format_user as _format_user, friendly_error as _friendly_error, is_setup_user as _is_setup_user, summarize_sources as _summarize_sources
 from panel_widgets import CollapsibleBox as _CollapsibleBox, ui_state_get as _ui_state_get, ui_state_set as _ui_state_set
 import panel_debug as _debug
@@ -113,7 +113,7 @@ from PySide6.QtWidgets import (
 _CONFIG_PATH = Path.home() / ".houdini" / "rag_chatbot_config.json"
 _DEFAULT_CONFIG = {
     "mode":             "cloudflare",  # "cloudflare" | "local"
-    "cf_url":           "",        # Cloudflare Worker の URL（例: https://rag-poc.xxx.workers.dev）
+    "cf_url":           _DEFAULT_CF_URL,  # Cloudflare Worker の URL（既定は運営の接続先。利用者は API キーだけ入れる。2026-12-01）
     "cf_api_key":       "",        # Cloudflare RAG の API キー（管理画面で発行）
     "cf_namespaces":    "",        # チャットで検索するナレッジ（カンマ区切り。空=権限のある全ナレッジ）
     "local_port":       8766,      # ローカルブリッジのポート番号
@@ -713,22 +713,24 @@ class RAGChatbotPanel(QWidget):
         )
         view.setHtml("""
 <h2>このパネルについて</h2>
-<p>Houdini から RAG（ナレッジベース検索付きチャット）に質問したり、
-トピックを指定して Houdini チュートリアルを自動生成したりするためのパネルです。
-初めて使う場合は、下の「はじめの3ステップ」から進めてください。</p>
+<p>Houdini の中で、トピックを入れるだけで、AI が実際にノードを組みながら<b>チュートリアル（手順書）と解説動画</b>を作ります。
+分からないことは <b>Chat</b> で質問でき、ノードの説明は <b>Reference</b> で見られます。</p>
 
-<h2>はじめの3ステップ</h2>
+<h2>はじめの4ステップ</h2>
 <ol>
-<li><b>接続を確認する</b> — 右上に「Local 接続OK」または「Cloudflare 接続OK」の
-緑ランプが出ているか確認してください。赤色（接続なし）の場合は、ランプをクリックするか、
-右上のメニュー（≡）→ <code>接続・アカウント</code> で URL と APIキーを確認し、「保存して接続を確認」を押してください。</li>
-<li><b>まず Chat タブで質問してみる</b> — 例:「mountainノードの使い方は？」と入力して
-<code>Ctrl+Enter</code>（または「送信」ボタン）で聞いてみてください。</li>
-<li><b>慣れたら Tutorial タブでチュートリアル生成を試す</b> — トピックを1行で入力
-（例:「岩を地形に散布するプロシージャルセットアップ」）して「生成」を押すと、
-エージェントが実際に Houdini 上でノードを組み立てながらチュートリアルを作成します。
-生成には数十秒〜数分、Claude APIのコストが数セント〜十数セント程度かかります。</li>
+<li><b>API キーを入れる（最初の 1 回だけ）</b> — 右上のメニュー（≡）→ <code>接続・アカウント</code> を開き、
+管理者から受け取った <b>API キー</b>を貼り付けて「保存して接続を確認」を押します。
+接続先の URL は、最初から入っています（入れるのは API キーだけです）。右上のランプが緑（接続OK）になれば準備完了です。</li>
+<li><b>Tutorial タブで作る</b> — <b>トピック</b>を 1 行で入れます（例:「岩を地形に散布する」）。
+<b>元にする形</b>（テストジオメトリ／おまかせ／指定したモデル）と<b>レベル</b>（はじめは basic）を選び、「生成」を押します。
+数分かかります（AI は <code>ai_tutorial_…</code> という専用のノードの中で作業し、あなたのシーンには触りません）。</li>
+<li><b>できたものを見る</b> — 最後まで作れたものは、自動で保存され、<b>Guide</b> タブで手順を 1 つずつ確かめられます。
+動画エンジン（RAGReel）を入れていれば、続けて動画が作られ、<b>Movie</b> タブに出ます。</li>
+<li><b>分からないときは聞く</b> — <b>Chat</b> タブで質問します（例:「Scatter の Force Total Count とは？」）。
+ノードの名前が出てきたら、<b>Reference</b> タブで説明と例を見られます。</li>
 </ol>
+<p><b>トークンが足りなくなったら</b> — 生成が「利用の上限」で止まると、Tutorial タブに「トークンの追加を申請」ボタンが出ます。
+押すと管理者に届き、承認されると使える量が戻ります（右上のメニュー（≡）からも申請できます）。</p>
 
 <h2>各タブの役割</h2>
 <ul>
@@ -738,8 +740,8 @@ class RAGChatbotPanel(QWidget):
 SideFX の公式ドキュメントへのリンクが出ます。</li>
 <li><b>Guide</b> — 保存したチュートリアル（生成した直後のものも）を、手順ごとに案内するタブ。
 「この手順を案内」で、操作するノードを選び、見るタブを前面に出します。値を変える手順では、パラメータ画面の項目の位置に合わせます。</li>
-<li><b>Tutorial</b> — トピックを入力してチュートリアルを自動生成するタブ。生成結果は
-プレビュー表示されるだけで、「保存」を押すまでファイルには書き込まれません。</li>
+<li><b>Tutorial</b> — トピックを入力してチュートリアルを自動生成するタブ。最後まで作れたものは自動で保存されます。
+「詳細設定」で、参考画像（完成イメージ）と対象モデル（FBX など）を渡せます。</li>
 <li><b>Movie</b> — 生成した動画の一覧。「ダッシュボードへアップロード」で、
 ダッシュボードの動画ページ（ギャラリー）に載せられます。</li>
 </ul>
@@ -750,7 +752,7 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
 グラフのビューア。「簡易」は直列に繋がったノードを1つにまとめた要約表示、
 「詳細」は全ノードをそのまま表示するモードです（マウスホバーで各ボタンの
 説明が出ます）。</li>
-<li><b>接続・アカウント</b> — あなたの情報（ユーザー名・役割）と、Worker の URL / APIキー、チャットで検索するナレッジ、
+<li><b>接続・アカウント</b> — あなたの情報（ユーザー名・役割）と、APIキー（接続先の URL は既定で入っています）、チャットで検索するナレッジ、
 <b>保存先フォルダ</b>（チュートリアル・動画・記録の置き場所。空欄ならドキュメント内の RAGReelTutorial フォルダ）、動画ギャラリーの接続。</li>
 <li><b>設定・デバッグ</b>（設定者だけに表示） — チュートリアル生成のモデル・検索するナレッジ、Local RAG の設定と、
 接続の詳細・記録（ログ）。</li>
@@ -763,7 +765,7 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
 <ul>
 <li><b>ランプが赤い（接続なし）</b> — Local モードならブリッジ（<code>rag_local_bridge.py</code>）
 が起動しているか確認してください。メニュー（≡）の <code>設定</code> の「Local RAG」にある「ブリッジ再起動」で
-自動起動を試みます。Cloudflare モードなら Worker の URL / APIキー の設定を見直してください。</li>
+自動起動を試みます。ふつう（Cloudflare）は、<code>接続・アカウント</code> の API キーを見直してください。</li>
 <li><b>「保存先未設定」と出る</b> — 通常は、ドキュメント内の RAGReelTutorial フォルダに自動で保存します。
 出たときは、メニュー（≡）→ <code>接続・アカウント</code> の「保存先フォルダ」に、書き込める場所を入力して保存してください。</li>
 <li><b>チュートリアル生成が途中で打ち切られる</b> — 抽象的すぎるトピック
@@ -1088,17 +1090,20 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
         reset_growth_btn.clicked.connect(self._on_reset_growth)
         layout.addWidget(reset_growth_btn)
 
-        layout.addWidget(QLabel("Cloudflare RAG への接続"))
-        layout.addWidget(QLabel("Worker URL:"))
-        self._cf_url_edit = QLineEdit(self._cfg.get("cf_url", ""))
-        self._cf_url_edit.setPlaceholderText("https://rag-poc.xxxx.workers.dev")
-        layout.addWidget(self._cf_url_edit)
-
-        layout.addWidget(QLabel("APIキー:"))
+        # 2026-12-01: 利用者が入れるのは API キーだけ。接続先の URL は既定で入っているので、折りたたみの中に置く
+        layout.addWidget(QLabel("APIキー（管理者から受け取ったもの。これを貼り付けて「保存して接続を確認」を押せば使えます）:"))
         self._cf_api_key_edit = QLineEdit(self._cfg.get("cf_api_key", ""))
-        self._cf_api_key_edit.setPlaceholderText("管理者から受け取ったAPIキー")
+        self._cf_api_key_edit.setPlaceholderText("ここに API キーを貼り付け（Ctrl+V）")
         self._cf_api_key_edit.setEchoMode(QLineEdit.Password)  # 入力文字を ● で隠す
         layout.addWidget(self._cf_api_key_edit)
+
+        def fill_endpoint(box: QVBoxLayout) -> None:
+            box.addWidget(QLabel("接続先の URL（ふつうは変えません。空にすると、運営の接続先に戻ります）:"))
+            self._cf_url_edit = QLineEdit(self._cfg.get("cf_url", "") or _DEFAULT_CF_URL)
+            self._cf_url_edit.setPlaceholderText(_DEFAULT_CF_URL)
+            box.addWidget(self._cf_url_edit)
+
+        layout.addWidget(self._group_box("接続先（ふつうは変えません）", "conn.endpoint", True, fill_endpoint))
 
         layout.addWidget(QLabel("チャットで検索するナレッジ（カンマ区切り。空欄=権限のある全ナレッジ）:"))
         self._cf_ns_edit = QLineEdit(self._cfg.get("cf_namespaces", ""))
@@ -1373,8 +1378,10 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
             act = sizes.addAction(f"{label}（{int(round(value * 100))}%）")
             act.setCheckable(True)
             act.setChecked(abs(value - current) < 0.01)
-            act.triggered.connect(lambda checked=False, v=value, l=label: self._on_text_scale(v, l))
+            act.triggered.connect(lambda checked=False, v=value, name=label: self._on_text_scale(v, name))
             self._text_scale_actions.append((value, act))
+        # トークンの追加申請（2026-12-01）。予算を使い切ったとき、管理者に追加を頼む
+        menu.addAction("トークンの追加を申請").triggered.connect(self._on_request_budget)
         menu.addAction("このパネルを別ウィンドウで開く（並べて見る）").triggered.connect(self._on_open_new_window)
         menu.addAction("並べて見る方法").triggered.connect(self._show_parallel_help)
         menu.addAction("キー 1 つで、浮かぶパネルを出し入れする（設定）").triggered.connect(self._show_float_hotkey_help)
@@ -1389,6 +1396,26 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
         button.setPopupMode(QToolButton.InstantPopup)
         button.setStyleSheet("QToolButton::menu-indicator{image:none;}")
         return button
+
+    def _on_request_budget(self) -> None:
+        """Claude（チュートリアル生成）か RAG（チャット）のトークンの追加を、管理者に申請する。"""
+        from PySide6.QtWidgets import QInputDialog
+
+        import cloud_records
+
+        if self._cfg.get("mode", "cloudflare") != "cloudflare":
+            self._set_status("ローカルで使っているときは、申請は要りません（上限はありません）")
+            return
+        kinds = ["Claude（チュートリアル生成）", "RAG（チャット）"]
+        kind, ok = QInputDialog.getItem(self, "トークンの追加を申請", "どちらを追加しますか:", kinds, 0, False)
+        if not ok:
+            return
+        reason, ok = QInputDialog.getText(self, "トークンの追加を申請", "理由（任意。例: 課題の途中で切れた）:")
+        if not ok:
+            return
+        budget_type = "claude" if kind == kinds[0] else "rag"
+        sent, message = cloud_records.request_budget(self._cfg.get("cf_url", ""), self._cfg.get("cf_api_key", ""), budget_type, None, reason)
+        self._set_status(message)
 
     def _on_text_scale(self, value: float, label: str) -> None:
         _set_text_scale(value)
@@ -1896,7 +1923,7 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
 
     def _on_save_settings(self) -> None:
         """「接続・アカウント」「設定」の入力値を _cfg に反映してファイルに保存し、クライアントを再生成する。"""
-        self._cfg["cf_url"]           = self._cf_url_edit.text().strip()
+        self._cfg["cf_url"]           = self._cf_url_edit.text().strip() or _DEFAULT_CF_URL
         self._cfg["cf_api_key"]       = self._cf_api_key_edit.text().strip()
         self._cfg["cf_namespaces"]    = self._cf_ns_edit.text().strip()
         dir_text = self._bridge_dir_edit.text().strip()

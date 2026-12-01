@@ -2,6 +2,33 @@ import type { AuthedUser, Env } from "./types";
 import { jsonResponse } from "./http";
 import { ForbiddenError, loadAuthedUser } from "./auth";
 import { answerQuestion, type AnswerResult } from "./query";
+import { referenceReply, referencesFooter } from "./slackReference";
+
+// Slack の文の頭で、使う機能を選ぶ（2026-12-01。Houdini パネルの Chat・Reference と同じことを、Slack でも）
+//   ref <名前> / リファレンス <名前>  … Reference を引く
+//   open <質問> / 推測 <質問>         … 資料を最優先に、足りないところは推測と明示して答える（パネルの Chat の既定）
+//   <質問>                            … 資料だけで答える（Slack の既定。従来どおり）
+export type SlackRequest = { kind: "ref"; query: string } | { kind: "ask"; mode: "open" | "grounded"; query: string };
+const REF_WORDS = new Set(["ref", "reference", "リファレンス"]);
+const OPEN_WORDS = new Set(["open", "推測", "推測あり"]);
+export function parseSlackRequest(text: string): SlackRequest {
+  const trimmed = String(text ?? "").trim();
+  const [first = "", ...rest] = trimmed.split(/\s+/);
+  const head = first.toLowerCase().replace(/[:：]$/, "");
+  if (REF_WORDS.has(head)) return { kind: "ref", query: rest.join(" ") };
+  if (OPEN_WORDS.has(head)) return { kind: "ask", mode: "open", query: rest.join(" ") };
+  return { kind: "ask", mode: "grounded", query: trimmed };
+}
+
+// 回答の後ろに、出てきたノードの Reference と HoudiniReference の URL を添える（失敗しても、回答はそのまま）
+export async function withReferences(env: Env, answer: string, text: string): Promise<string> {
+  try {
+    const footer = await referencesFooter(env, answer);
+    return footer ? `${text}${NL}${NL}${footer}` : text;
+  } catch {
+    return text;
+  }
+}
 
 // Slackから質問する（2026-10-16追加、migrations/0028）。スラッシュコマンド「/rag」を受ける。
 //   /rag 質問文          … 質問する（答えは、聞いた本人にだけ見える。チャンネルには流れない）
@@ -195,7 +222,7 @@ export async function handleSlackCommand(req: Request, env: Env, ctx?: Execution
 
   if (!text || command === "help") {
     return ephemeral(
-      "*RAGに質問する*\n• `/rag 質問文` … 質問する（答えはあなたにだけ表示されます）\n• `/rag link <コード>` … ウェブ画面の「自分用の連携」→「Slackから質問する」で発行したコードで、あなたのアカウントとひもづけます\n• `/rag unlink` … ひもづけを解除します",
+      "*RAGに質問する*\n• `/rag 質問文` … 質問する。資料だけで答えます（答えはあなたにだけ表示されます）\n• `/rag open 質問文` … 資料を最優先に、足りないところは「推測」と明示して答えます（Houdini パネルの Chat と同じ）\n• `/rag ref 名前` … Reference を引きます（何をする・使いどころ・実例・同じ結果にする条件・公式ドキュメントと HoudiniReference の URL）。例: `/rag ref Vellum Solver`\n• 回答に出てきたノードには、Reference と HoudiniReference の URL を添えます\n• `/rag link <コード>` … ウェブ画面の「自分用の連携」→「Slackから質問する」で発行したコードで、あなたのアカウントとひもづけます\n• `/rag unlink` … ひもづけを解除します",
     );
   }
 
@@ -227,13 +254,24 @@ export async function handleSlackCommand(req: Request, env: Env, ctx?: Execution
   const user = await loadAuthedUser(env, binding.user_id);
   if (!user || user.role === "guest") return ephemeral("このアカウントでは質問できません。連携をやり直してください。");
 
+  const request = parseSlackRequest(text);
+  if (request.kind === "ref") {
+    // Reference は、保存してある説明を読むだけ（AI を呼ばない）なので、すぐ返す
+    try {
+      return ephemeral(await referenceReply(env, request.query));
+    } catch (err) {
+      return ephemeral(`Reference を引けませんでした: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (!request.query) return ephemeral("質問を書いてください。例: `/rag open Vellum で布を球にかぶせるには`");
+
   // Slackは3秒以内の応答を求める。まず受け付けたことを返し、答えはresponse_urlへ後から送る。
   const work = (async () => {
     let reply: string;
     try {
-      // Slack は、資料だけで答える（従来どおり。答え方の選択欄が無いため）
-      const result = await answerWithRetry(env, user, { query: text, limit: 5, answerMode: "grounded" });
-      reply = result.ok ? formatSlackAnswer(result.answer, result.sources) : `質問できませんでした: ${result.error}`;
+      // 既定は資料だけ。「open」で始めると、パネルの Chat と同じく、足りないところは推測と明示して答える
+      const result = await answerWithRetry(env, user, { query: request.query, limit: 5, answerMode: request.mode });
+      reply = result.ok ? await withReferences(env, result.answer, formatSlackAnswer(result.answer, result.sources)) : `質問できませんでした: ${result.error}`;
     } catch (err) {
       reply = `質問できませんでした: ${err instanceof Error ? err.message : String(err)}`;
     }

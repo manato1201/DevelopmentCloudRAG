@@ -217,7 +217,7 @@ class DocsWidget(QWidget):
     def _load_namespaces(self) -> None:
         self._loaded_namespaces = True
         if self._cfg.get("mode") != "cloudflare":
-            self._status.setText("Docs は、Cloudflare モードで、Worker の URL と APIキーを設定すると使えます（メニュー（≡） →「接続・アカウント」）")
+            self._status.setText("Docs は、Cloudflare モードで、APIキーを設定すると使えます（メニュー（≡） →「接続・アカウント」）")
             return
         client = self._client()
         self._run(client.docs_namespaces, self._on_namespaces, "ナレッジの一覧を取得しています…")

@@ -5,6 +5,7 @@ import { assertNotRateLimited } from "./rateLimit";
 import { BudgetExceededError, reserveBudget, reconcileBudget } from "./budget";
 import { sha256Hex } from "./embeddings";
 import { startAuditLog, finalizeAuditLog } from "./auditLog";
+import { expandPromptRequest, PromptPackError } from "./promptPack";
 
 // パネルが model を送らなかったときの既定。パネルの既定（rag_client.DEFAULT_TUTORIAL_MODEL）と同じにする（2026-11-26）
 const DEFAULT_MODEL = "claude-sonnet-5-5";
@@ -56,7 +57,7 @@ export async function handleClaudeMessages(req: Request, env: Env, user: AuthedU
 
   await assertNotRateLimited(env, user.userId);
 
-  const body = (await req.json()) as {
+  const raw = (await req.json()) as {
     model?: string;
     max_tokens?: number;
     system?: Anthropic.MessageCreateParams["system"];
@@ -65,8 +66,16 @@ export async function handleClaudeMessages(req: Request, env: Env, user: AuthedU
     thinking?: Anthropic.MessageCreateParams["thinking"];
     output_config?: { effort?: string };
   };
-  if (!Array.isArray(body.messages) || body.messages.length === 0) {
+  if (!Array.isArray(raw.messages) || raw.messages.length === 0) {
     return jsonResponse(400, { error: "messages は必須です（配列）" });
+  }
+  // 指示文の鍵（{{P:名前}}）を、サーバーにある本文へ置き換える（2026-12-01、promptPack.ts）。配布物には指示文が入っていない
+  let body: typeof raw;
+  try {
+    body = await expandPromptRequest(env, raw);
+  } catch (err) {
+    if (err instanceof PromptPackError) return jsonResponse(500, { error: err.message });
+    throw err;
   }
 
   // 監査ログはRAG系と同じaudit_logテーブルを流用する（専用テーブルは追加しない）。

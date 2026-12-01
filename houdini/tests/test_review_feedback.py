@@ -53,12 +53,14 @@ class PlanFieldsTest(unittest.TestCase):
         self.assertEqual(set(NEW_FIELDS) & set(fields), set(NEW_FIELDS))
         self.assertIn("1. **Scatter**", fields["roadmap"])
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_plan_prompt_asks_for_them(self):
         for level in ("basic", "applied", "advanced"):
             prompt = ld.plan_system_prompt(level)
             for key in NEW_FIELDS:
                 self.assertIn(f'"{key}"', prompt, level)
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_teaching_rules_require_them(self):
         for key in NEW_FIELDS:
             self.assertIn(key, ld.TEACHING_RULES)
@@ -160,6 +162,7 @@ class ChaptersTest(unittest.TestCase):
             script, _, _ = vs.assemble_script(None, steps, "t", "")
             self.assertNotIn("chapters", script)
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_prompt_asks_for_chapters_and_the_new_sections(self):
         for level in ("basic", "applied", "advanced"):
             text = vs.system_prompt(level)

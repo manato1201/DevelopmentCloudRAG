@@ -2,7 +2,8 @@ import type { Env } from "./types";
 import { jsonResponse } from "./http";
 import { loadAuthedUser } from "./auth";
 import { answerQuestion, type AnswerResult } from "./query";
-import { allowedTeams, answerWithRetry, formatSlackAnswer, verifySlackSignature } from "./slackBot";
+import { allowedTeams, answerWithRetry, formatSlackAnswer, parseSlackRequest, verifySlackSignature, withReferences } from "./slackBot";
+import { referenceReply } from "./slackReference";
 
 // Slackのチャットで答える（2026-10-25追加）。ボットへのメンション（@bot 質問）と、ボットとのDMを受ける。
 //   POST /slack/events（Slackの Event Subscriptions の Request URL）
@@ -166,6 +167,19 @@ async function respond(env: Env, incoming: SlackIncoming, botUserId: string | un
     return;
   }
 
+  const request = parseSlackRequest(incoming.text);
+  if (request.kind === "ref") {
+    // Reference は、保存してある説明を読むだけ（AI を呼ばない）
+    let refText: string;
+    try {
+      refText = await referenceReply(env, request.query);
+    } catch (err) {
+      refText = `Reference を引けませんでした: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    await reply(env, incoming, refText, fetchImpl);
+    return;
+  }
+
   // すぐに「調べています…」を出し、答えができたらその発言を書き換える（Slackは3秒以内の受け付けを求める）。
   const placeholder = await slackApi(env, "chat.postMessage", { channel: incoming.channel, text: PLACEHOLDER, ...(incoming.replyThreadTs ? { thread_ts: incoming.replyThreadTs } : {}) }, fetchImpl);
   const placeholderTs = placeholder?.ok === true && typeof placeholder.ts === "string" ? placeholder.ts : undefined;
@@ -173,8 +187,8 @@ async function respond(env: Env, incoming: SlackIncoming, botUserId: string | un
   let text: string;
   try {
     const history = await fetchHistory(env, incoming, botUserId, fetchImpl);
-    // Slack は、資料だけで答える（従来どおり）
-    const result = await answerWithRetry(env, user, { query: incoming.text, limit: 5, history, useMcp: incoming.isDm, answerMode: "grounded" }, answer);
+    // 既定は資料だけ。「open」「推測」で始めると、パネルの Chat と同じく、足りないところは推測と明示して答える
+    const result = await answerWithRetry(env, user, { query: request.query || incoming.text, limit: 5, history, useMcp: incoming.isDm, answerMode: request.kind === "ask" ? request.mode : "grounded" }, answer);
     if (!result.ok) {
       text = `質問できませんでした: ${result.error}`;
     } else {
@@ -182,7 +196,7 @@ async function respond(env: Env, incoming: SlackIncoming, botUserId: string | un
       const used = [...new Set((result.toolCalls ?? []).filter((c) => c.ok).map((c) => c.providerLabel))];
       if (used.length > 0) body += `\n\n_使った外部サービス: ${used.join("、")}_`;
       if ((result.pendingActions ?? []).length > 0) body += "\n\n_確認が必要な操作があります。Slackからは実行できません。ウェブ画面のチャットで確認してください。_";
-      text = formatSlackAnswer(body, result.sources);
+      text = await withReferences(env, result.answer, formatSlackAnswer(body, result.sources));
     }
   } catch (err) {
     text = `質問できませんでした: ${err instanceof Error ? err.message : String(err)}`;

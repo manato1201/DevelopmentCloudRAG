@@ -52,6 +52,7 @@ def make_client(worker: FakeWorker, initial: list[dict] | None = None, hint: lis
 
 
 class ToolDefinitionTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_definitions_match_names_and_schema(self) -> None:
         self.assertEqual([t["name"] for t in dt.DOC_TOOLS], list(dt.DOC_TOOL_NAMES))
         by_name = {t["name"]: t for t in dt.DOC_TOOLS}
@@ -61,6 +62,7 @@ class ToolDefinitionTest(unittest.TestCase):
             self.assertEqual(tool["input_schema"]["type"], "object")
             self.assertGreater(len(tool["description"]), 40)
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_prompt_section_names_both_tools_and_the_citation_rule(self) -> None:
         for word in ("search_docs", "get_doc", "sources_used", "確かめていません"):
             self.assertIn(word, dt.DOC_TOOLS_SECTION)
@@ -298,6 +300,7 @@ class AgentWiringTest(unittest.TestCase):
         agent._feedback_sections = lambda topic: ""  # type: ignore[method-assign]
         return agent
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_tools_and_prompt_include_the_doc_tools_only_when_enabled(self) -> None:
         on_system, on_tools, _ = self._agent(True)._build_initial_prompt("岩", [], "basic")
         names = [t["name"] for t in on_tools]

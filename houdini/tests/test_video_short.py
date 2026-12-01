@@ -155,6 +155,7 @@ class GroupedScriptTest(unittest.TestCase):
         ]
         return vs.group_steps(steps, max_groups=1)[0]
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_the_prompt_lists_every_operation_of_the_scene(self) -> None:
         import video_script as vsc
 

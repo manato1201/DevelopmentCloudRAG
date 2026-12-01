@@ -41,7 +41,7 @@ def _decode(data: bytes) -> str:
 class BuildTest(unittest.TestCase):
     def test_zip_contains_every_panel_module_and_the_installer(self) -> None:
         with tempfile.TemporaryDirectory() as t:
-            target = bhp.build("9.9.9", Path(t))
+            target = bhp.build("9.9.9", Path(t), source=True)
             with zipfile.ZipFile(target) as z:
                 names = set(z.namelist())
                 for module in ("rag_chatbot", "tutorial_view", "tutorial_agent", "houdini_tools", "video_script",
@@ -54,12 +54,27 @@ class BuildTest(unittest.TestCase):
                 # PowerShell 5.1 reads a Japanese script correctly only with a BOM
                 self.assertTrue(z.read("install.ps1").startswith(b"\xef\xbb\xbf"))
 
+    def test_the_default_zip_ships_compiled_modules_only(self) -> None:
+        """秘匿性（2026-12-01）: 既定の zip は .py を入れず、Houdini の Python の版ごとの .pyc（説明文なし）だけを入れる。"""
+        here = f"{sys.version_info[0]}.{sys.version_info[1]}"
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(bhp, "PYC_VERSIONS", (here,)), \
+                mock.patch.object(bhp, "find_python", lambda v: [sys.executable]):
+            target = bhp.build("9.9.9", Path(t))
+            with zipfile.ZipFile(target) as z:
+                names = set(z.namelist())
+                self.assertFalse([n for n in names if n.endswith(".py")])
+                self.assertIn(f"houdini/python{here}libs/rag_chatbot.pyc", names)
+                self.assertIn(f"houdini/python{here}libs/cloud_records.pyc", names)
+                data = z.read(f"houdini/python{here}libs/cloud_records.pyc")
+                self.assertNotIn("ベストエフォート".encode("utf-8"), data)  # モジュールの説明文（docstring）は入らない
+                self.assertNotIn(b"Desktop", data)  # 手元のパス（リポジトリの場所）を埋め込まない
+
     def test_every_module_in_the_deploy_script_is_packaged(self) -> None:
         """deploy_panels.py（開発者用）の MODULES と、配布 zip の中身がずれていないこと（登録漏れの再発防止）。"""
         sys.path.insert(0, str(ROOT / "houdini"))
         import deploy_panels
 
-        packaged = {p.stem for p, a in bhp.collect_files() if a.startswith("python/")}
+        packaged = {p.stem for p, a in bhp.collect_files(source=True) if a.startswith("python/")}
         self.assertEqual(set(deploy_panels.MODULES) - packaged, set())
 
     def test_pypanel_is_valid_xml_and_a_thin_loader(self) -> None:
@@ -118,7 +133,7 @@ class InstallScriptTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        bhp.build("1.2.3", self.tmp / "dist")
+        bhp.build("1.2.3", self.tmp / "dist", source=True)
         self.pkg = self.tmp / "pkg"
         with zipfile.ZipFile(self.tmp / "dist" / "RAGReelTutorial-1.2.3.zip") as z:
             z.extractall(self.pkg)
@@ -174,6 +189,33 @@ class InstallScriptTest(unittest.TestCase):
             capture_output=True, timeout=120,
         )
         return subprocess.CompletedProcess(raw.args, raw.returncode, _decode(raw.stdout), _decode(raw.stderr))
+
+    def test_the_url_is_preset_so_only_the_api_key_is_needed(self) -> None:
+        """2026-12-01: 接続先の URL は既定で入る（利用者が入れるのは API キーだけ）。前から入っている URL は変えない。"""
+        r = self.run_ps("-ApiKey", "K", "-VideoExe", "")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        cfg = json.loads(self.config.read_text(encoding="utf-8"))
+        self.assertEqual(cfg["cf_url"], "https://rag-poc.manato1201m.workers.dev")
+        self.config.write_text(json.dumps({"cf_url": "https://mine.example"}), encoding="utf-8")
+        r = self.run_ps("-ApiKey", "K", "-VideoExe", "")
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8"))["cf_url"], "https://mine.example")
+
+    def test_a_compiled_package_replaces_an_older_source_install(self) -> None:
+        """.pyc の配布物（2026-12-01）を、.py で入れていた所に上書きすると、古い .py を消し、版ごとの python3.XXlibs に置く。"""
+        r = self.run_ps("-CloudflareUrl", "https://x.example/", "-ApiKey", "K", "-VideoExe", "")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.install / "python" / "rag_chatbot.py").exists())
+        here = f"{sys.version_info[0]}.{sys.version_info[1]}"
+        with mock.patch.object(bhp, "PYC_VERSIONS", (here,)), mock.patch.object(bhp, "find_python", lambda v: [sys.executable]):
+            bhp.build("1.2.4", self.tmp / "dist2")
+        shutil.rmtree(self.pkg)
+        with zipfile.ZipFile(self.tmp / "dist2" / "RAGReelTutorial-1.2.4.zip") as z:
+            z.extractall(self.pkg)
+        r = self.run_ps("-CloudflareUrl", "https://x.example/", "-ApiKey", "K", "-VideoExe", "")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(list((self.install / "python").glob("*.py")), "古い .py が残っている")
+        self.assertTrue((self.install / "houdini" / f"python{here}libs" / "rag_chatbot.pyc").exists())
+        self.assertNotIn("[NG]", r.stdout)
 
     def test_install_writes_package_files_and_config(self) -> None:
         self.config.parent.mkdir(parents=True)
@@ -349,7 +391,7 @@ class InstallScriptTest(unittest.TestCase):
         r = self.run_ps("-CloudflareUrl", "https://secret-host.example.workers.dev", "-ApiKey", "KEY123SECRET")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         out = r.stdout
-        for expected in ("導入の結果（自己診断", "rag_chatbot.py（パネル本体）", "パネル定義", "Houdini 21.0 への登録",
+        for expected in ("導入の結果（自己診断", "rag_chatbot（パネル本体）", "パネル定義", "Houdini 21.0 への登録",
                          "Houdini 22.0 への登録", "設定ファイル", "接続先の URL（cf_url）", "API キー（cf_api_key）",
                          "保存先（local_bridge_dir）", "診断: 問題は見つかりませんでした"):
             self.assertIn(expected, out)
@@ -362,10 +404,12 @@ class InstallScriptTest(unittest.TestCase):
         self.assertNotIn("secret-host", report)
 
     def test_self_diagnosis_says_when_the_url_and_key_are_empty(self) -> None:
-        r = self.run_ps()
+        r = self.run_ps("-DefaultCloudflareUrl", "")  # 既定の接続先も無いとき（2026-12-01 からは、ふつうは既定で入る）
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertRegex(r.stdout, r"\[注意\].*接続先の URL.*空です")
         self.assertRegex(r.stdout, r"\[注意\].*API キー.*空です")
+        r = self.run_ps()
+        self.assertRegex(r.stdout, r"\[OK\].*接続先の URL.*入っています")
 
     def test_houdini_installed_but_never_started_gets_its_folder_created(self) -> None:
         """Houdini 本体はあるのに、Documents\\houdiniXX.X が無い（一度も起動していない）。以前は、ここで導入が止まった。"""

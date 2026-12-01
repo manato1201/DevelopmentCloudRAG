@@ -176,7 +176,7 @@ class _EntryWorker(QThread):
     def run(self) -> None:
         try:
             if self._complete is None:
-                self.failed.emit("AI に接続できません（接続・アカウントで、URL と API キーを確かめてください）")
+                self.failed.emit("AI に接続できません（右上のメニュー（≡）→「接続・アカウント」で、API キーを確かめてください）")
                 return
             base_dir = str(self._cfg.get("local_bridge_dir") or "")
             label = self._item.get("label") or self._item.get("name") or ""

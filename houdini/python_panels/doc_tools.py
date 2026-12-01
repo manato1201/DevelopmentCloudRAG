@@ -17,6 +17,7 @@ doc_tools.py — チュートリアル生成エージェントが、生成の途
 
 from __future__ import annotations
 
+from prompt_store import T  # 指示文の本文はサーバーにある（2026-12-01。prompt_store.py）
 import re
 from typing import Callable
 
@@ -38,21 +39,15 @@ DOC_TOOLS: list[dict] = [
     {
         "name": "search_docs",
         "description": (
-            "Houdini の公式ドキュメント（ナレッジベース）を検索して、該当ページの抜粋を返す。"
-            "最初に渡された「参考ドキュメント」は、トピックだけで生成の最初に1回検索した断片で、"
-            "使うノードのパラメータ解説を含まないことが多い。足りない部分をこれで補う。"
-            "使いどき: ①初めて使うノードのパラメータの意味・メニューの選択肢・注意点を確かめるとき（推測で値を入れない）、"
-            "②cook のエラーの原因が分からないとき（エラー文の語で検索）、③VEX の関数や属性名が不確かなとき。"
-            "query はノード名や用語（例: 'rbdmaterialfracture パラメータ', 'copytopoints pack and instance', 'vellum cloth constraint')。"
-            "同じ内容を繰り返し検索しない。結果の番号 [n] は finish_tutorial の sources_used で引用できる。"
+            T("tool.search_docs")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "検索語（ノード名・用語・エラー文の一部。日本語でも英語でもよい）"},
+                "query": {"type": "string", "description": T("tool.search_docs.query")},
                 "limit": {
                     "type": "integer",
-                    "description": f"返す件数（1〜{SEARCH_MAX_LIMIT}、省略時{SEARCH_DEFAULT_LIMIT}）",
+                    "description": T("tool.search_docs.limit"),
                 },
             },
             "required": ["query"],
@@ -61,15 +56,13 @@ DOC_TOOLS: list[dict] = [
     {
         "name": "get_doc",
         "description": (
-            "search_docs の結果にあるページの全文を読む（長いページは offset で続きを読む）。"
-            "抜粋ではパラメータの一覧・手順・注意点が足りないときに使う。"
-            "file は search_docs の結果に出た名前をそのまま渡す。"
+            T("tool.get_doc")
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "file": {"type": "string", "description": "search_docs の結果にあるドキュメント名（そのまま）"},
-                "offset": {"type": "integer", "description": "続きを読むときの開始位置（前回の結果に書かれた値。省略時0）"},
+                "file": {"type": "string", "description": T("tool.get_doc.file")},
+                "offset": {"type": "integer", "description": T("tool.get_doc.offset")},
             },
             "required": ["file"],
         },
@@ -77,15 +70,7 @@ DOC_TOOLS: list[dict] = [
 ]
 
 # システムプロンプトに差し込む使い方の説明（ツールを渡すときだけ入れる）。
-DOC_TOOLS_SECTION = """
-## ドキュメント検索ツール（search_docs / get_doc）
-下の「参考ドキュメント」は、トピックの文だけで最初に1回検索した断片です。使うノードのパラメータ解説を含まないことが多いので、次のように補ってください。
-- 初めて使うノードは、set_parameter の前に search_docs でノード名を引き、パラメータの意味・選択肢・注意点を確かめる（推測で値を入れない）。1ノードにつき1〜2回まで。
-- 抜粋で足りないときだけ get_doc で全文を読む。
-- cook のエラーの原因が分からないときは、エラー文の語で検索する。
-- 検索結果の番号（[7] 以降）も、参考にしたものは finish_tutorial の sources_used に書く。実際に使っていないものは書かない。
-- 調べてもドキュメントに書かれていないことは、断定せず「この環境では確かめていません」と書く。検索ばかり続けず、組み立てを優先すること。
-"""
+DOC_TOOLS_SECTION = T("tutorial.doc_tools_section")
 
 
 class DocToolError(Exception):

@@ -180,7 +180,6 @@ class WidgetTest(unittest.TestCase):
         searched.assert_called_once()
 
     def test_the_pilot_panel_recommends_and_opens_the_practice(self) -> None:
-        import guide_view as gv
         import pilot_panel
         from PySide6.QtWidgets import QTabWidget
 

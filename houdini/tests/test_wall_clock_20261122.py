@@ -222,6 +222,7 @@ class AgentLoopWallClockTest(unittest.TestCase):
         self.assertEqual(stub.calls, 1)
         self.assertIn("時間上限", result.abort_reason)
 
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_the_nudges_come_before_the_limit_using_the_same_stages(self) -> None:
         stub, clock = self.stub_with_clock(100.0)
         self.run_with(stub, clock, 1000.0)

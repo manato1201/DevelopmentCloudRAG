@@ -47,7 +47,7 @@ def build() -> dict:
               "Space を押しながらマウスで動かします。見失ったら Space + H（初期のビュー）か Space + A（全部を映す）",
               _keys("vp_tumble", "vp_dolly", "vp_track", "vp_home", "vp_frame_all")),
         _step(3, "create_node", "network", f"【作業する部分】/obj の中に、新しいノード「Geometry」（名前: {GEO}）を作る",
-              f"ネットワークエディタで /obj（Object レベル）を表示し、Tab を押して「Geometry」と入力して Enter",
+              "ネットワークエディタで /obj（Object レベル）を表示し、Tab を押して「Geometry」と入力して Enter",
               f"Object レベル（/obj）には、オブジェクト（形の入れ物）を置きます。名前は、パラメータの上の名前の欄で {GEO} に変えます"
               "（変えなくても練習できますが、Guide はこの名前で案内します）",
               _keys("net_tab", "pn_net", "undo"), node=GEO, node_path=GEO, node_type="geo", node_label="Geometry",

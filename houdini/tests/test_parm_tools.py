@@ -451,6 +451,7 @@ class ValidateNetworkTest(unittest.TestCase):
 
 
 class PromptTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("prompt_store").available(), "指示文の本文（houdini/prompt_pack。git に入れない）が無い")
     def test_system_prompt_tells_the_model_about_the_new_tools(self) -> None:
         try:
             import tutorial_agent
