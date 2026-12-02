@@ -137,6 +137,7 @@ CSS = """
   th { background:var(--code-bg); white-space:nowrap; }
   main img { display:block; height:auto; width:min(1500px, 96vw); max-width:none; position:relative; left:50%;
     transform:translateX(-50%); margin:1.2rem 0 .4rem; border:1px solid var(--border); border-radius:12px; background:var(--panel); }
+  main img.screen { width:auto; max-width:min(520px, 100%); left:auto; transform:none; margin:1rem auto .4rem; }  /* パネルの画面写真（縦長。引き伸ばさない） */
   main a:has(> img) { display:block; }
   @media print { main img { width:100%; left:0; transform:none; } }
   .mermaid { background:var(--panel); border:1px solid var(--border); border-radius:12px;

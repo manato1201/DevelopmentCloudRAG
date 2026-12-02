@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import QThread, Qt, QSize, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QThread, Qt, QSize, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -76,7 +76,7 @@ from panel_actions import (
     type_font,
     type_qss,
 )
-from panel_widgets import CollapsibleBox, make_separator, ui_state_get, ui_state_set
+from panel_widgets import CollapsibleBox, ui_state_get, ui_state_set
 from report_dialog import ReportDialog
 from tutorial_graph_simplify import graph_to_mermaid, layered_positions, simplify_graph
 
@@ -560,7 +560,7 @@ def friendly_progress(text: str) -> str:
 SOURCE_CHOICES: tuple[tuple[str, str, str], ...] = (
     ("testgeometry", "テストジオメトリ", "Houdini 付属の Test Geometry（Rubber Toy・Pig Head・Squab・Crag・Shader Ball など）から、題材に合うものを使います"),
     ("auto", "おまかせ", "トピックと生成条件に合わせて、元にする形を AI が決めます（作る・Test Geometry・読み込みのどれでも）"),
-    ("model", "指定したモデル", "選んだモデル（fbx / glb / usd / obj / bgeo / abc）を読み込んで使います。まだ選んでいなければ、ファイルを選びます"),
+    ("model", "自分のモデル", "選んだモデル（fbx / glb / usd / obj / bgeo / abc）を読み込んで使います。まだ選んでいなければ、ファイルを選びます"),
 )
 
 
@@ -623,11 +623,24 @@ class TutorialGeneratePanel(QWidget):
         self._build_ui()
         normalize_fonts(self)  # px のフォントを pt に揃える(4K・拡大表示で文字と部品の大きさがずれないように)
 
+    # 画面の構成（2026-12-02、アーティスト向けに組み直し）。上から、作る流れの順に:
+    #   1 作りたいもの + 生成 → 2 元にする形 → 3 レベル → 4 くわしい設定（条件・参考画像・作り方。折りたたみ）
+    #   → 5 いまの状況 → 6 できたもの（動画を見る・直す・評価。できるまで出さない）→ 7 使える量 → 後片付け（必要なときだけ）
+    # 設定者だけ、5 のあとに「進行ログ・プレビュー・保存・破棄」が出る。専門用語（トピック・サンドボックス・トークン・basic など）は、
+    # 見出しや案内には出さず、ツールチップに添える。全体は 1 つのスクロール領域。文字は panel_actions のタイプスケール、寸法は px(n)。
+
+    _LEVEL_CHOICES = (
+        ("basic", "基本", "基本操作は分かる人向け。パラメータを動かして、仕組みを理解します（レッスン 1）"),
+        ("applied", "実務", "実務で使える形にします。再利用・バリエーション・書き出しと、設計の理由まで説明します（レッスン 2）"),
+        ("advanced", "設計", "設計の判断まで。別の作り方との比較・規模・壊れる条件を、数値で示します（レッスン 3）"),
+    )
+    _SOURCE_HINTS = {
+        "testgeometry": "Houdini 付属の形（Rubber Toy・Pig Head・Squab など）から、作りたいものに合うものを使います",
+        "auto": "作りたいものと条件に合わせて、AI が元の形を決めます（形を作る・付属の形・読み込み、のどれでも）",
+        "model": "選んだモデル（fbx / glb / usd / obj / bgeo / abc）を読み込んで使います。元のファイルは書き換えません",
+    }
+
     def _build_ui(self) -> None:
-        # 画面の構成（2026-11-18 整理）。上から「何を作るか（トピック・条件・レベル）→ 生成」「詳細設定（折りたたみ）」
-        # →「状態（いま何をしているか・動画の進み・コスト）」→「進行ログ / プレビュー」→「結果の操作（保存・動画・評価）」。
-        # 全体を 1 つのスクロール領域に入れ、ペインが低いときは縦に詰めずにスクロールさせる。文字の大きさは
-        # panel_actions のタイプスケール（heading / body / caption / code）、部品の寸法は px(n)。
         self.setFont(type_font("body"))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -638,93 +651,50 @@ class TutorialGeneratePanel(QWidget):
         body = QWidget()
         self._scroll.setWidget(body)
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(px(8), px(8), px(8), px(8))
-        layout.setSpacing(px(8))
+        layout.setContentsMargins(px(10), px(10), px(10), px(10))
+        layout.setSpacing(px(10))
 
-        # ── 1. 何を作るか: トピック → 生成 ─────────────────────────────────────
-        topic_box = QVBoxLayout()
-        topic_box.setSpacing(px(4))
-        topic_caption = QLabel("トピック")
-        topic_caption.setStyleSheet(type_qss("heading", COLOR_TEXT))
-        topic_box.addWidget(topic_caption)
+        def heading(text: str) -> QLabel:
+            label = QLabel(text)
+            label.setStyleSheet(type_qss("heading", COLOR_TEXT))
+            return label
+
+        def caption(text: str = "", color: str = COLOR_MUTED) -> QLabel:
+            label = token_usage.fit_label(QLabel(text))
+            label.setStyleSheet(type_qss("caption", color))
+            return label
+
+        # ── 1. 作りたいもの → 生成 ─────────────────────────────────────────────
+        layout.addWidget(heading("作りたいもの"))
         input_row = QHBoxLayout()
         input_row.setSpacing(px(6))
         self._topic_edit = QLineEdit()
-        self._topic_edit.setMinimumHeight(px(32))
-        self._topic_edit.setPlaceholderText("例: 岩を地形に散布するプロシージャルセットアップ")
+        self._topic_edit.setMinimumHeight(px(34))
+        self._topic_edit.setPlaceholderText("例: 岩を地形に散布する ／ 炎が燃え広がる ／ 布がはためく")
+        self._topic_edit.setToolTip("作りたいもの、学びたいことを 1 行で（トピック）。Enter でも生成が始まります")
         self._topic_edit.returnPressed.connect(self._on_generate)
         self._generate_btn = QPushButton("生成")
         self._generate_btn.setStyleSheet(button_qss("primary"))
-        self._generate_btn.setMinimumSize(px(72), px(32))
+        self._generate_btn.setMinimumSize(px(80), px(34))
         self._generate_btn.setCursor(Qt.PointingHandCursor)
-        self._generate_btn.setToolTip("トピックと生成条件からチュートリアルを生成します（トピック欄で Enter でも始まります）")
+        self._generate_btn.setToolTip("チュートリアル（手順書と解説動画）を作ります。数分かかります")
         self._generate_btn.clicked.connect(self._on_generate)
         input_row.addWidget(self._topic_edit, stretch=1)
         input_row.addWidget(self._generate_btn)
-        topic_box.addLayout(input_row)
-        layout.addLayout(topic_box)
+        layout.addLayout(input_row)
 
-        # 生成条件（自由記述、2026-10-05追加）。トピックだけだと「ガウシアンスプラット」のような
-        # 指定が「それ風」の代用で済まされることがあったため、必ず守らせたい条件を別欄で渡す。
-        # 条件はトピックより優先され、満たせなかった場合は pitfalls に理由が書かれる。
-        cond_box = QVBoxLayout()
-        cond_box.setSpacing(px(4))
-        cond_head = QHBoxLayout()
-        cond_head.setSpacing(px(8))
-        cond_label = QLabel("生成条件")
-        cond_label.setStyleSheet(type_qss("heading", COLOR_TEXT))
-        cond_hint = token_usage.fit_label(QLabel("任意。必ず守ってほしい条件（トピックより優先）"))
-        cond_hint.setStyleSheet(type_qss("caption", COLOR_MUTED))
-        cond_head.addWidget(cond_label)
-        cond_head.addWidget(cond_hint, stretch=1)
-        cond_box.addLayout(cond_head)
-        self._requirements_edit = QTextEdit()
-        self._requirements_edit.setAcceptRichText(False)
-        self._requirements_edit.setFixedHeight(px(58))
-        self._requirements_edit.setPlaceholderText(
-            "例: ガウシアンスプラットを実際に使う / SOPだけで作る / Karmaは使わない"
-        )
-        self._requirements_edit.setToolTip(
-            "ここに書いた条件はトピックより優先されます。条件にある技法は「それ風」の代用ではなく実際に使わせます。\n"
-            "満たせなかった場合は、チュートリアルの「ハマりポイント」に理由が書かれます。"
-        )
-        cond_box.addWidget(self._requirements_edit)
-        layout.addLayout(cond_box)
-
-        # レベル選択行（IMPROVEMENT_PLAN.md Phase1: RAGレベリング）。
-        # 「3段階連続生成」がオンのときはレベル選択は無視され、常に
-        # basic→applied→advanced の順で3本まとめて生成・自動保存する。
-        level_row = QHBoxLayout()
-        level_row.setSpacing(px(8))
-        level_label = QLabel("レベル")
-        level_label.setStyleSheet(type_qss("heading", COLOR_TEXT))
-        level_row.addWidget(level_label)
-        self._level_combo = QComboBox()
-        self._level_combo.addItems(["basic", "applied", "advanced"])
-        self._level_combo.setToolTip(
-            "basic（レッスン1）: 基本操作は分かる人向け。パラメータを動かして仕組みを理解する\n"
-            "applied（レッスン2）: 実務で使える形（再利用・バリエーション・書き出し）。設計の理由まで説明\n"
-            "advanced（レッスン3）: 設計の判断。別構成との比較・規模・壊れる条件を、数値で示す\n"
-            "説明の言葉の難しさと深さ、解説動画のナレーションも、段階に合わせて変わります"
-        )
-        level_row.addWidget(self._level_combo)
-        level_row.addStretch()
-        layout.addLayout(level_row)
-
-        # 元にする形（2026-12-01）: テストジオメトリ ／ おまかせ（トピック・条件から決める）／ 指定したモデル
+        # ── 2. 元にする形 ──────────────────────────────────────────────────────
+        layout.addWidget(heading("元にする形"))
         source_row = QHBoxLayout()
         source_row.setSpacing(px(6))
-        source_label = QLabel("元にする形")
-        source_label.setStyleSheet(type_qss("heading", COLOR_TEXT))
-        source_row.addWidget(source_label)
         self._source_group = QButtonGroup(self)
         self._source_group.setExclusive(True)
         self._source_buttons: dict[str, QPushButton] = {}
         # 副ボタン（button_qss("secondary")）は空のスタイルで、:checked だけ書くと Houdini の見た目では選んだものが平らに消える。
         # 選択の切り替えなので、ふだん・押せる・選んだ の 3 つを明示する。
-        source_qss = (
+        choice_qss = (
             f"QPushButton{{background:#334155;color:#e2e8f0;border:1px solid #475569;"
-            f"padding:{px(4)}px {px(12)}px;border-radius:{px(4)}px;}}"
+            f"padding:{px(5)}px {px(10)}px;border-radius:{px(4)}px;}}"
             "QPushButton:hover{background:#475569;}"
             "QPushButton:checked{background:#1d4ed8;color:#ffffff;border-color:#60a5fa;font-weight:bold;}"
         )
@@ -732,51 +702,92 @@ class TutorialGeneratePanel(QWidget):
             button = QPushButton(text)
             button.setCheckable(True)
             button.setToolTip(tip)
-            button.setStyleSheet(source_qss)
+            button.setStyleSheet(choice_qss)
             self._source_group.addButton(button)
             self._source_buttons[key] = button
-            source_row.addWidget(button)
+            source_row.addWidget(button, stretch=1)
             button.clicked.connect(lambda _c=False, k=key: self._on_source_clicked(k))
-        source_row.addStretch()
         layout.addLayout(source_row)
+        self._source_hint = caption()
+        layout.addWidget(self._source_hint)
+
+        # 選んだモデル（「自分のモデル」のときだけ出す）。名前・種類・大きさ・場所と、変え方・外し方
+        self._target_model_path: str = ""
+        self._model_row = QFrame()
+        self._model_row.setObjectName("modelRow")
+        self._model_row.setStyleSheet("QFrame#modelRow{border:1px solid #334155;border-radius:%dpx;}" % px(6))
+        model_layout = QVBoxLayout(self._model_row)
+        model_layout.setContentsMargins(px(8), px(6), px(8), px(6))
+        model_layout.setSpacing(px(4))
+        self._model_label = caption("", COLOR_ACCENT)
+        model_layout.addWidget(self._model_label)
+        model_buttons = QHBoxLayout()
+        model_buttons.setSpacing(px(6))
+        self._model_pick_btn = QPushButton("モデルを選ぶ…")
+        self._model_pick_btn.setToolTip(
+            "使うモデル（fbx / glb / gltf / usd / obj / bgeo / abc）を選びます。ファイルは読み取り専用で、書き換えません。"
+        )
+        self._model_pick_btn.clicked.connect(self._on_pick_target_model)
+        self._model_clear_btn = QPushButton("外す")
+        self._model_clear_btn.setToolTip("選んだモデルを外します（「おまかせ」に戻ります）")
+        self._model_clear_btn.clicked.connect(self._on_clear_target_model)
+        model_buttons.addWidget(self._model_pick_btn)
+        model_buttons.addWidget(self._model_clear_btn)
+        model_buttons.addStretch()
+        model_layout.addLayout(model_buttons)
+        self._model_row.setVisible(False)
+        layout.addWidget(self._model_row)
         self._source_mode = "auto"
         saved_source = str(ui_state_get("tutorial_source", "auto") or "auto")
         self._set_source(saved_source if saved_source in self._source_buttons and saved_source != "model" else "auto")
-        self._chain_checkbox = QCheckBox("3段階まとめて生成（自動保存）")
-        self._chain_checkbox.setToolTip(
-            "オンにすると同一トピックでbasic→applied→advancedを順に生成し、"
-            "前段の内容を次段のプロンプトへ引き継ぎます。生成時間・コストは単発の最大3倍。\n"
-            "各レベルはプレビュー確認なしで自動的にlocalRAG/tutorials/へ保存されます。\n"
-            "オンの間は、左のレベル選択は使われません。"
-        )
-        self._chain_checkbox.toggled.connect(self._on_chain_toggled)
-        # 高速モード（2026-11-19）: 生成の時間を縮める（effort を下げ、レッスン設計を省き、手順書を短く）。説明は、短めになる。
-        self._fast_checkbox = QCheckBox("高速モード（生成を速く。説明は短め）")
-        self._fast_checkbox.setToolTip(
-            "生成の時間を縮めます（思考を浅くし、レッスン設計を省き、手順書の本文を短くさせます）。\n"
-            "品質への影響は、同じ題材で、通常モードと比べて確かめてください（保存される metrics に fast_mode が記録されます）。\n"
-            "3段階まとめて生成には使われません。"
-        )
-        self._fast_checkbox.setChecked(bool(ui_state_get("tutorial_fast_mode", False)))
-        self._fast_checkbox.toggled.connect(lambda on: ui_state_set("tutorial_fast_mode", bool(on)))
-        layout.addWidget(self._fast_checkbox)
-        layout.addWidget(self._chain_checkbox)  # 狭いペインでも折れ曲がらないよう、レベルの下に独立した行で置く
 
-        # ── 2. 詳細設定（めったに触らないものは折りたたむ）──────────────────────
-        # 参考画像（テキスト＋画像での生成、2026-10-05追加）。テキストのトピックだけだと
-        # 求める完成イメージからズレることがあるため、スクショ・写真・ラフ等を添えられる。
-        # 添付は生成を開始してもクリアされない（同じ画像で作り直せる）。ラベルは長いファイル名で
-        # パネルが横に広がらないよう fit_label で折り返す。
-        # 対象モデル（アニメーション・リギング用、2026-10-05追加）。選んだモデルファイルを
-        # 読み込んで、その上でリグ・アニメーションを作らせる。読み取り専用で、サンドボックス内に
-        # File SOP / KineFXのインポートノードとして読み込まれる（元ファイルは変更しない）。
+        # ── 3. レベル ──────────────────────────────────────────────────────────
+        # 「3 本続けて作る」がオンのときは、レベルの選択は使われない（基本 → 実務 → 設計の順に、3 本作る）。
+        layout.addWidget(heading("レベル"))
+        # 値の持ち主は、見えない QComboBox（"basic" / "applied" / "advanced"）。選ぶボタンは、これを書き換える
+        self._level_combo = QComboBox(self)
+        self._level_combo.addItems([key for key, _t, _tip in self._LEVEL_CHOICES])
+        self._level_combo.hide()
+        level_row = QHBoxLayout()
+        level_row.setSpacing(px(6))
+        self._level_group = QButtonGroup(self)
+        self._level_group.setExclusive(True)
+        self._level_buttons: dict[str, QPushButton] = {}
+        for key, text, tip in self._LEVEL_CHOICES:
+            button = QPushButton(text)
+            button.setCheckable(True)
+            button.setToolTip(f"{key}: {tip}")
+            button.setStyleSheet(choice_qss)
+            self._level_group.addButton(button)
+            self._level_buttons[key] = button
+            level_row.addWidget(button, stretch=1)
+            button.clicked.connect(lambda _c=False, k=key: self._set_level(k, persist=True))
+        layout.addLayout(level_row)
+        self._level_hint = caption()
+        layout.addWidget(self._level_hint)
+        saved_level = str(ui_state_get("tutorial_level", "basic") or "basic")
+        self._set_level(saved_level if saved_level in self._level_buttons else "basic")
+
+        # ── 4. くわしい設定（折りたたみ）: 条件・参考画像・作り方 ──────────────────
+        # 生成条件: トピックだけだと「ガウシアンスプラット」のような指定が「それ風」の代用で済まされることがあったため、
+        # 必ず守らせたい条件を別欄で渡す（2026-10-05）。条件はトピックより優先され、満たせなかった場合は「ハマりポイント」に理由が出る。
+        # 参考画像: 完成イメージの画像を添える（2026-10-05）。選んだ画像は、生成を始めても外れない（同じ画像で作り直せる）。
         advanced = QWidget()
         adv_layout = QVBoxLayout(advanced)
         adv_layout.setContentsMargins(px(14), px(2), 0, px(4))
-        adv_layout.setSpacing(px(4))
+        adv_layout.setSpacing(px(8))
 
-        # 2026-12-01: 参考画像と対象モデルを、それぞれ枠に入れ、選んだ画像の縮小表示と、選んだモデルの名前・種類・場所を出す
-        #（以前は、ファイル名の文字だけで、何を選んだか分かりにくかった）
+        adv_layout.addWidget(heading("守ってほしい条件（任意）"))
+        self._requirements_edit = QTextEdit()
+        self._requirements_edit.setAcceptRichText(False)
+        self._requirements_edit.setFixedHeight(px(58))
+        self._requirements_edit.setPlaceholderText("例: ガウシアンスプラットを実際に使う / SOP だけで作る / Karma は使わない")
+        self._requirements_edit.setToolTip(
+            "ここに書いた条件は、作りたいものより優先されます。条件にある技法は「それ風」の代用ではなく、実際に使わせます。\n"
+            "満たせなかった場合は、チュートリアルの「ハマりポイント」に理由が書かれます。"
+        )
+        adv_layout.addWidget(self._requirements_edit)
+
         def _card(title: str, note: str) -> tuple[QFrame, QVBoxLayout]:
             frame = QFrame()
             frame.setObjectName("advCard")
@@ -784,16 +795,12 @@ class TutorialGeneratePanel(QWidget):
             box = QVBoxLayout(frame)
             box.setContentsMargins(px(8), px(6), px(8), px(6))
             box.setSpacing(px(4))
-            head = QLabel(title)
-            head.setStyleSheet(type_qss("heading", COLOR_TEXT))
-            box.addWidget(head)
-            sub = token_usage.fit_label(QLabel(note))
-            sub.setStyleSheet(type_qss("caption", COLOR_MUTED))
-            box.addWidget(sub)
+            box.addWidget(heading(title))
+            box.addWidget(caption(note))
             return frame, box
 
         self._reference_paths: list[str] = []
-        ref_card, ref_box = _card("参考画像（最大 4 枚）", "完成のイメージに近い画像（スクリーンショット・写真・ラフ）を添えると、テキスト＋画像で生成します")
+        ref_card, ref_box = _card("参考画像（最大 4 枚・任意）", "完成のイメージに近い画像（スクリーンショット・写真・ラフ）を添えると、見た目を近づけます")
         adv_layout.addWidget(ref_card)
         ref_row = QHBoxLayout()
         ref_row.setSpacing(px(6))
@@ -816,41 +823,37 @@ class TutorialGeneratePanel(QWidget):
         self._ref_thumbs.setContentsMargins(0, 0, 0, 0)
         self._ref_thumbs.setSpacing(px(6))
         ref_box.addWidget(self._ref_thumbs_widget)
-        self._ref_label = token_usage.fit_label(QLabel(""))
-        self._ref_label.setStyleSheet(type_qss("caption", COLOR_ACCENT))
+        self._ref_label = caption("", COLOR_ACCENT)
         ref_box.addWidget(self._ref_label)
 
-        self._target_model_path: str = ""
-        model_card, model_box = _card("対象モデル（アニメーション・リギング用）",
-                                      "fbx / glb / gltf / usd / obj / bgeo / abc。読み取りだけで、元のファイルは書き換えません")
-        adv_layout.addWidget(model_card)
-        model_row = QHBoxLayout()
-        model_row.setSpacing(px(6))
-        self._model_pick_btn = QPushButton("モデルを選ぶ…")
-        self._model_pick_btn.setToolTip(
-            "アニメーション・リギングのチュートリアルで使うモデル（fbx / glb / gltf / usd / obj / bgeo / abc）を選びます。\n"
-            "ファイルは読み取り専用で、書き換えません。"
+        adv_layout.addWidget(heading("作り方"))
+        # 高速モード（2026-11-19）: 思考を浅くし、レッスン設計を省き、手順書を短くする。説明は短めになる
+        self._fast_checkbox = QCheckBox("速く作る（説明は短めになります）")
+        self._fast_checkbox.setToolTip(
+            "生成の時間を縮めます（高速モード）。思考を浅くし、レッスン設計を省き、手順書の本文を短くします。\n"
+            "「3 本続けて作る」のときは使われません。"
         )
-        self._model_pick_btn.clicked.connect(self._on_pick_target_model)
-        self._model_clear_btn = QPushButton("クリア")
-        self._model_clear_btn.setToolTip("選んだ対象モデルを外します。")
-        self._model_clear_btn.clicked.connect(self._on_clear_target_model)
-        model_row.addWidget(self._model_pick_btn)
-        model_row.addWidget(self._model_clear_btn)
-        model_row.addStretch()
-        model_box.addLayout(model_row)
-        self._model_label = token_usage.fit_label(QLabel(""))
-        self._model_label.setStyleSheet(type_qss("caption", COLOR_ACCENT))
-        model_box.addWidget(self._model_label)
+        self._fast_checkbox.setChecked(bool(ui_state_get("tutorial_fast_mode", False)))
+        self._fast_checkbox.toggled.connect(lambda on: ui_state_set("tutorial_fast_mode", bool(on)))
+        self._chain_checkbox = QCheckBox("基本 → 実務 → 設計の 3 本を続けて作る（自動保存。時間と費用は約 3 倍）")
+        self._chain_checkbox.setToolTip(
+            "同じ作りたいもので、基本・実務・設計を順に作り、前の内容を次に引き継ぎます。時間と費用は、1 本の最大 3 倍です。\n"
+            "3 本とも、確認なしで自動的に保存されます。オンの間は、上のレベルの選択は使われません。"
+        )
+        self._chain_checkbox.toggled.connect(self._on_chain_toggled)
+        adv_layout.addWidget(self._fast_checkbox)
+        adv_layout.addWidget(self._chain_checkbox)
 
         self._advanced_box = CollapsibleBox(
             self._ADVANCED_TITLE, advanced, collapsed=True, state_key="tutorial_generate_advanced", left_align=True
         )
         layout.addWidget(self._advanced_box)
+        for signal in (self._requirements_edit.textChanged, self._fast_checkbox.toggled, self._chain_checkbox.toggled):
+            signal.connect(lambda *_a: self._refresh_advanced_title())
         self._refresh_reference_label()
         self._refresh_model_label()
 
-        # ── 3. 状態（いま何をしているか・動画の進み・コスト）を 1 か所に ───────────
+        # ── 5. いまの状況（何をしているか・動画の進み）─────────────────────────────
         card = QFrame()
         card.setObjectName("tgCard")
         card.setStyleSheet("QFrame#tgCard{border:1px solid #334155;border-radius:%dpx;}" % px(6))
@@ -858,15 +861,13 @@ class TutorialGeneratePanel(QWidget):
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(px(10), px(8), px(10), px(8))
         card_layout.setSpacing(px(6))
-        state_caption = QLabel("状態")
-        state_caption.setStyleSheet(type_qss("heading", COLOR_TEXT))
-        card_layout.addWidget(state_caption)
-        self._status = token_usage.fit_label(QLabel("トピックを入力して「生成」を押してください"))
+        card_layout.addWidget(heading("いまの状況"))
+        self._status = token_usage.fit_label(QLabel("「作りたいもの」を入れて、「生成」を押してください"))
         self._status.setStyleSheet(type_qss("body", COLOR_TEXT))
         card_layout.addWidget(self._status)
 
-        # 動画生成の進捗表示（2026-08-31追加）。
-        # 2026-10-21: プログレスバー（台本 → 音声 → 描画 → 完了の全体の％。video_progress.py）。動画を作っていない間は隠す。
+        # 動画生成の進捗表示（2026-08-31追加）。プログレスバー（台本 → 音声 → 描画 → 完了の全体の％。video_progress.py）。
+        # 動画を作っていない間は隠す。
         self._video_bar = QProgressBar()
         self._video_bar.setRange(0, 100)
         self._video_bar.setTextVisible(True)
@@ -880,20 +881,6 @@ class TutorialGeneratePanel(QWidget):
         self._video_progress = _HideWhenEmptyLabel()
         self._video_progress.setStyleSheet(type_qss("caption", COLOR_ACCENT))
         card_layout.addWidget(self._video_progress)
-
-        card_layout.addWidget(make_separator())
-        # 累積トークン消費量ゲージ（小さく左に置き、文字を右に並べる）
-        self._usage_widget = token_usage.TokenUsageWidget(compact=True)
-        card_layout.addWidget(self._usage_widget)
-        # トークンの追加申請（2026-12-01）。予算を使い切ったとき（生成が予算切れで止まった・残りが 0）だけ出す
-        self._budget_request_btn = QPushButton("トークンの追加を申請")
-        self._budget_request_btn.setToolTip("管理者に、Claude トークンの追加を申請します。承認されると、使える量が戻ります")
-        self._budget_request_btn.setStyleSheet(button_qss("primary"))
-        self._budget_request_btn.clicked.connect(self._on_request_budget)
-        self._budget_request_btn.setVisible(False)
-        card_layout.addWidget(self._budget_request_btn, 0, Qt.AlignLeft)
-        self._cloud_workers: list = []
-        self._refresh_usage()
         layout.addWidget(card)
 
         # 生成中の注意（2026-11-24。生成は、Houdini のシーンを操作し、画面を撮る。その最中に触ると、撮り直しや崩れの元になる）
@@ -903,14 +890,14 @@ class TutorialGeneratePanel(QWidget):
         self._busy_banner.setVisible(False)
         layout.addWidget(self._busy_banner)
 
-        # 利用者向けの、いまの進み具合（1 行）。生の進行ログは、設定者だけに出す（A5。set_developer_view）
+        # 利用者向けの、いまの進み具合（1 行）。生の進行ログは、設定者だけに出す（set_developer_view）
         self._progress_line = QLabel("")
         self._progress_line.setStyleSheet(type_qss("caption", COLOR_ACCENT))
         self._progress_line.setWordWrap(True)
         self._progress_line.setVisible(False)
         layout.addWidget(self._progress_line)
 
-        # ── 4. 進行ログとプレビューを縦分割（ペインが低いときは、全体のスクロールで見る）─
+        # ── 設定者だけ: 進行ログとプレビューを縦分割し、保存・破棄 ────────────────────
         splitter = QSplitter(Qt.Vertical)
         splitter.setChildrenCollapsible(False)
         splitter.setMinimumHeight(px(250))
@@ -919,9 +906,7 @@ class TutorialGeneratePanel(QWidget):
         log_layout = QVBoxLayout(log_box)
         log_layout.setContentsMargins(0, 0, 0, 0)
         log_layout.setSpacing(px(3))
-        log_caption = QLabel("進行ログ")
-        log_caption.setStyleSheet(type_qss("caption", COLOR_MUTED))
-        log_layout.addWidget(log_caption)
+        log_layout.addWidget(caption("進行ログ"))
         self._progress_log = QTextEdit()
         self._progress_log.setReadOnly(True)
         self._progress_log.setPlaceholderText("どのツールを呼んでいるかがここに表示されます")
@@ -935,9 +920,7 @@ class TutorialGeneratePanel(QWidget):
         preview_layout = QVBoxLayout(preview_box)
         preview_layout.setContentsMargins(0, 0, 0, 0)
         preview_layout.setSpacing(px(3))
-        preview_caption = token_usage.fit_label(QLabel("プレビュー（「保存」を押すまで、ファイルは書き込まれません）"))
-        preview_caption.setStyleSheet(type_qss("caption", COLOR_MUTED))
-        preview_layout.addWidget(preview_caption)
+        preview_layout.addWidget(caption("プレビュー（「保存」を押すまで、ファイルは書き込まれません）"))
         self._preview = QTextEdit()
         self._preview.setReadOnly(True)
         self._preview.setPlaceholderText("生成が完了すると Markdown プレビューがここに表示されます")
@@ -945,12 +928,11 @@ class TutorialGeneratePanel(QWidget):
         preview_layout.addWidget(self._preview)
         splitter.addWidget(preview_box)
         splitter.setSizes([px(130), px(340)])
-        layout.addWidget(splitter, stretch=1)
+        layout.addWidget(splitter, stretch=4)
         self._results_splitter = splitter
         self._preview_box = preview_box
         self._developer = True  # 設定者（管理者）か。set_developer_view が決める。利用者には、進行ログ・プレビュー・保存・破棄を出さない
 
-        # ── 5. 結果の操作: 保存（主）・破棄（危険）→ 評価 → 動画 → 後片付け（危険）────
         btn_row = QHBoxLayout()
         btn_row.setSpacing(px(6))
         self._save_btn = QPushButton("保存")
@@ -959,7 +941,7 @@ class TutorialGeneratePanel(QWidget):
         self._save_btn.setMinimumSize(px(96), px(32))
         self._save_btn.clicked.connect(self._on_save)
         self._discard_btn = QPushButton("破棄")
-        self._discard_btn.setToolTip("保存せずに、このプレビューを捨てます（サンドボックスは残ります）")
+        self._discard_btn.setToolTip("保存せずに、このプレビューを捨てます（作業用のシーンは残ります）")
         self._discard_btn.setStyleSheet(button_qss("danger"))
         self._discard_btn.setMinimumHeight(px(32))
         self._discard_btn.clicked.connect(self._on_discard)
@@ -968,9 +950,36 @@ class TutorialGeneratePanel(QWidget):
         btn_row.addStretch()
         layout.addLayout(btn_row)
 
+        # ── 6. できたもの（できるまで出さない）: 動画を見る → 直したいところを伝える → 評価 ──
+        result = QFrame()
+        result.setObjectName("resultCard")
+        result.setStyleSheet("QFrame#resultCard{border:1px solid #334155;border-radius:%dpx;}" % px(6))
+        self._result_card = result
+        result_layout = QVBoxLayout(result)
+        result_layout.setContentsMargins(px(10), px(8), px(10), px(8))
+        result_layout.setSpacing(px(6))
+        result_layout.addWidget(heading("できたもの"))
+        result_layout.addWidget(caption("手順書は Guide タブで、1 つずつ確かめながら進められます"))
+
+        # 動画の再生。2026-09-13: Houdini 埋め込みの QtWebEngine プレイヤーが「再生中のまま 0:00 から進まない」事例があったため、
+        # OS 標準のプレイヤー（Houdini と別プロセス）で開く手段も、常に用意しておく。
+        video_row = QHBoxLayout()
+        video_row.setSpacing(px(6))
+        self._preview_btn = QPushButton("▶ 動画を見る")
+        self._preview_btn.setToolTip("生成した解説動画を、パネルの中で再生します")
+        self._preview_btn.setEnabled(False)
+        self._preview_btn.clicked.connect(self._on_preview_video)
+        video_row.addWidget(self._preview_btn)
+        self._external_player_btn = QPushButton("別のプレーヤーで開く")
+        self._external_player_btn.setToolTip("OS 標準の動画プレイヤー（Houdini とは別のプロセス）で開きます。パネル内で再生が止まるときに")
+        self._external_player_btn.setEnabled(False)
+        self._external_player_btn.clicked.connect(self._on_open_in_external_player)
+        video_row.addWidget(self._external_player_btn)
+        video_row.addStretch()
+        result_layout.addLayout(video_row)
+
         # 追加指示（2026-11-18）: できたチュートリアルに、「ここを変えて」「これを足して」と伝えて、続きを作る。
-        # 前の結果を土台にして（題・概要・手順の見出しを必須条件に入れて）、もう一度生成する。新しい結果は、完全な手順になる。
-        # 生成にかかる時間と費用は、1 回分かかる。保存していない前の結果は、破棄される。
+        # 前の結果を土台に（題・概要・手順の見出しを必須条件に入れて）、もう一度生成する。時間と費用は 1 回分かかり、保存していない前の結果は破棄される。
         followup_content = QWidget()
         followup_layout = QVBoxLayout(followup_content)
         followup_layout.setContentsMargins(0, 0, 0, 0)
@@ -980,25 +989,21 @@ class TutorialGeneratePanel(QWidget):
         self._followup_edit.setFixedHeight(px(54))
         self._followup_edit.setPlaceholderText("例: 光を青にして、粒の数を倍にする／最後に、公開パラメータを HDA にまとめる手順を足す")
         followup_layout.addWidget(self._followup_edit)
-        followup_note = token_usage.fit_label(QLabel("前の結果を土台に、もう一度生成します（時間と費用が、1 回分かかります。保存していない前の結果は、破棄されます）"))
-        followup_note.setStyleSheet(type_qss("caption", COLOR_MUTED))
-        followup_layout.addWidget(followup_note)
+        followup_layout.addWidget(caption("前の結果を土台に、もう一度作ります（時間と費用が、1 回分かかります）"))
         self._followup_btn = QPushButton("追加指示で作り直す")
         self._followup_btn.setEnabled(False)
         self._followup_btn.clicked.connect(self._on_followup)
         followup_layout.addWidget(self._followup_btn)
         self._followup_box = CollapsibleBox(
-            "追加指示（この結果に足して、続きを作る）", followup_content, collapsed=True, state_key="tutorial_followup", left_align=True
+            "直したいところを伝える（追加指示）", followup_content, collapsed=True, state_key="tutorial_followup", left_align=True
         )
-        layout.addWidget(self._followup_box)
+        result_layout.addWidget(self._followup_box)
 
-        # 保存した直後だけ出す、控えめな評価の行（2026-10-28）。評価は任意。ポップアップにはせず、保存1回につき1度だけ。
-        # 押さなければ、そのまま消える（履歴タブでも、あとから付けられる）。次の生成を始める・破棄するときにも消える。
+        # 保存した直後だけ出す、控えめな評価の行（2026-10-28）。評価は任意。保存 1 回につき 1 度だけ。押さなければ消える（履歴でも、あとから付けられる）。
         self._rate_row = QWidget()
         rate_layout = QHBoxLayout(self._rate_row)
         rate_layout.setContentsMargins(0, 0, 0, 0)
-        rate_hint = token_usage.fit_label(QLabel("評価（任意）"))
-        rate_hint.setStyleSheet(type_qss("caption", COLOR_MUTED))
+        rate_hint = caption("この手順書は、役に立ちましたか？（任意）")
         rate_hint.setToolTip("履歴タブでも、あとから付けられます")
         self._rate_good_btn = action_button("thumbUp", "良い(このチュートリアルを「良い」と評価して保存)")
         self._rate_bad_btn = action_button("thumbDown", "悪い(このチュートリアルを「悪い」と評価して保存)")
@@ -1008,62 +1013,101 @@ class TutorialGeneratePanel(QWidget):
         rate_layout.addWidget(self._rate_good_btn)
         rate_layout.addWidget(self._rate_bad_btn)
         self._rate_row.setVisible(False)
-        layout.addWidget(self._rate_row)
+        result_layout.addWidget(self._rate_row)
         self._rate_md_path: Path | None = None
         self._rate_worker: FeedbackUploadWorker | None = None
+        result.setVisible(False)
+        layout.addWidget(result)
 
-        # 動画の再生。2026-09-13追加: Houdini埋め込みのQtWebEngineプレイヤーが「再生中のまま0:00から
-        # 進まない」事例が報告された（ffmpegでの単体デコードは正常なため、ファイル破損では
-        # なくHoudini本体とのGPUコンテキスト競合が濃厚）。埋め込み再生に問題があっても
-        # 動画自体は見られるよう、OS標準プレイヤー（Houdiniと別プロセス）で開く手段を
-        # 常に用意しておく。
-        video_row = QHBoxLayout()
-        video_row.setSpacing(px(6))
-        self._preview_btn = QPushButton("▶ プレビュー再生")
-        self._preview_btn.setToolTip("生成した解説動画を、パネルの中で再生します")
-        self._preview_btn.setEnabled(False)
-        self._preview_btn.clicked.connect(self._on_preview_video)
-        video_row.addWidget(self._preview_btn)
-        self._external_player_btn = QPushButton("外部で開く")
-        self._external_player_btn.setToolTip("OS標準の動画プレイヤー（Houdiniとは別のプロセス）で開きます")
-        self._external_player_btn.setEnabled(False)
-        self._external_player_btn.clicked.connect(self._on_open_in_external_player)
-        video_row.addWidget(self._external_player_btn)
-        video_row.addStretch()
-        layout.addLayout(video_row)
+        # ── 7. 使える量（あと約 N 回分）─────────────────────────────────────────
+        usage_card = QFrame()
+        self._usage_card = usage_card
+        usage_card.setObjectName("usageCard")
+        usage_card.setStyleSheet("QFrame#usageCard{border:1px solid #334155;border-radius:%dpx;}" % px(6))
+        usage_layout = QVBoxLayout(usage_card)
+        usage_layout.setContentsMargins(px(10), px(8), px(10), px(8))
+        usage_layout.setSpacing(px(6))
+        self._usage_widget = token_usage.TokenUsageWidget(compact=True)
+        usage_layout.addWidget(self._usage_widget)
+        # 追加の申請（2026-12-01）。使い切ったとき（生成が上限で止まった・残りが 0）だけ出す
+        self._budget_request_btn = QPushButton("使える量の追加を申請")
+        self._budget_request_btn.setToolTip("管理者に、使える量（Claude トークン）の追加を申請します。承認されると、使える量が戻ります")
+        self._budget_request_btn.setStyleSheet(button_qss("primary"))
+        self._budget_request_btn.clicked.connect(self._on_request_budget)
+        self._budget_request_btn.setVisible(False)
+        usage_layout.addWidget(self._budget_request_btn, 0, Qt.AlignLeft)
+        self._cloud_workers: list = []
+        self._refresh_usage()
+        layout.addWidget(usage_card)
 
-        # 後片付け（危険）。3段階連続生成（チェーンモード）は確認なしで自動保存するため、結果が
-        # 気に入らなかった場合に保存済みファイル一式を手動で探さず消せるようにする（2026-09-20追加）。
-        # 単発生成の「破棄」（保存前の内容をメモリ上で破棄するだけ）とは意味が異なるため別ボタンにしている。
-        cleanup_row = QHBoxLayout()
+        # ── 後片付け（必要なときだけ）───────────────────────────────────────────
+        # 作業用のシーン（ai_tutorial_…）を消す。続けて作った 3 本は確認なしで自動保存されるため、気に入らなかったときに、
+        # 保存済みのファイル一式を探さず消せるようにする（2026-09-20）。単発の「破棄」（保存前の内容を捨てるだけ）とは別のもの。
+        cleanup_content = QWidget()
+        cleanup_row = QHBoxLayout(cleanup_content)
+        cleanup_row.setContentsMargins(px(14), px(2), 0, px(4))
         cleanup_row.setSpacing(px(6))
-        self._delete_sandbox_btn = QPushButton("サンドボックス削除")
-        self._delete_sandbox_btn.setToolTip("この生成で作った Houdini のサンドボックス（作業用の一時シーン）を削除します")
+        self._delete_sandbox_btn = QPushButton("作業用のシーンを消す")
+        self._delete_sandbox_btn.setToolTip("この生成のために作った、Houdini の作業用シーン（ai_tutorial_…。サンドボックス）を削除します。あなたのシーンには触りません")
         self._delete_sandbox_btn.clicked.connect(self._on_delete_sandbox)
-        self._discard_chain_btn = QPushButton("3件を削除")
-        self._discard_chain_btn.setToolTip("直近の「3段階まとめて生成」で自動保存した3件（.md / .json など）を削除します")
+        self._discard_chain_btn = QPushButton("続けて作った 3 本を消す")
+        self._discard_chain_btn.setToolTip("直近の「3 本を続けて作る」で自動保存した 3 本（.md / .json など）を削除します")
         self._discard_chain_btn.clicked.connect(self._on_discard_chain_saves)
         for btn in (self._delete_sandbox_btn, self._discard_chain_btn):
             btn.setStyleSheet(button_qss("danger"))
-        cleanup_row.addWidget(self._delete_sandbox_btn)
-        cleanup_row.addWidget(self._discard_chain_btn)
+            cleanup_row.addWidget(btn)
         cleanup_row.addStretch()
-        layout.addLayout(cleanup_row)
+        self._cleanup_box = CollapsibleBox("後片付け", cleanup_content, collapsed=True, state_key="tutorial_cleanup", left_align=True)
+        self._cleanup_box.setVisible(False)
+        layout.addWidget(self._cleanup_box)
         for btn in (self._save_btn, self._discard_btn, self._delete_sandbox_btn, self._discard_chain_btn):
             btn.setEnabled(False)
 
-    _ADVANCED_TITLE = "詳細設定（参考画像・対象モデル）"
+        layout.addStretch(1)  # 余った縦の幅は、いちばん下に回す（途中に隙間を作らない）
+
+        # 「できたもの」と「後片付け」は、使えるものが出てきたときだけ出す。ボタンの有効・無効、評価の行の表示で、見直す
+        self._visibility_widgets = (self._preview_btn, self._external_player_btn, self._followup_btn, self._rate_row,
+                                    self._delete_sandbox_btn, self._discard_chain_btn)
+        for widget in self._visibility_widgets:
+            widget.installEventFilter(self)
+        self._sync_conditional_boxes()
+
+    def eventFilter(self, obj, event):  # noqa: N802 -- Qt の名前
+        if obj in getattr(self, "_visibility_widgets", ()) and event.type() in (
+            QEvent.EnabledChange, QEvent.ShowToParent, QEvent.HideToParent,
+        ):
+            self._sync_conditional_boxes()
+        return super().eventFilter(obj, event)
+
+    def _sync_conditional_boxes(self) -> None:
+        """「できたもの」は、動画・追加指示・評価のどれかが使えるときだけ。「後片付け」は、消せるものがあるときだけ。
+        （評価の行は isHidden() で見る。isVisible() だと、親の「できたもの」が隠れている間は、いつも偽になるため）"""
+        card = getattr(self, "_result_card", None)
+        if card is not None:
+            card.setVisible(
+                self._preview_btn.isEnabled() or self._external_player_btn.isEnabled()
+                or self._followup_btn.isEnabled() or not self._rate_row.isHidden()
+            )
+        cleanup = getattr(self, "_cleanup_box", None)
+        if cleanup is not None:
+            cleanup.setVisible(self._delete_sandbox_btn.isEnabled() or self._discard_chain_btn.isEnabled())
+
+    _ADVANCED_TITLE = "くわしい設定（条件・参考画像・作り方）"
 
     def _refresh_advanced_title(self) -> None:
-        """折りたたんだままでも、選んだものが分かるように、見出しに要約を出す。"""
+        """折りたたんだままでも、決めたものが分かるように、見出しに要約を出す。"""
         box = getattr(self, "_advanced_box", None)
         if box is None:
             return
         parts: list[str] = []
+        if self._requirements_edit.toPlainText().strip():
+            parts.append("条件あり")
         if self._reference_paths:
             parts.append(f"参考画像 {len(self._reference_paths)}枚")
-        if self._target_model_path:
-            parts.append(f"モデル {Path(self._target_model_path).name}")
+        if self._fast_checkbox.isChecked():
+            parts.append("速く作る")
+        if self._chain_checkbox.isChecked():
+            parts.append("3 本続けて")
         box.set_title(self._ADVANCED_TITLE + (" — " + " / ".join(parts) if parts else ""))
 
     # ── 外部 API（/tutorial コマンド用） ────────────────────────────────────────
@@ -1077,8 +1121,12 @@ class TutorialGeneratePanel(QWidget):
         bridge_dir = self._cfg_getter().get("local_bridge_dir", "")
         self._usage_widget.refresh(bridge_dir)
         quota = token_usage.load_cached_server_quota(bridge_dir) if bridge_dir else None
+        known = bool(quota)
         if quota and quota.get("balance") is not None and quota.get("capacity"):
             self._show_budget_request(int(quota["balance"]) <= 0)
+        card = getattr(self, "_usage_card", None)
+        if card is not None:  # 利用者には、使える量が分かってから（最初は出さない）。設定者には、いつも
+            card.setVisible(known or bool(getattr(self, "_developer", True)) or self._budget_request_btn.isVisibleTo(card))
 
     # ── トークンの追加申請（2026-12-01）─────────────────────────────────────────────
 
@@ -1086,6 +1134,8 @@ class TutorialGeneratePanel(QWidget):
         button = getattr(self, "_budget_request_btn", None)
         if button is not None and self._cfg_getter().get("mode", "cloudflare") == "cloudflare":
             button.setVisible(bool(visible))
+            if visible and getattr(self, "_usage_card", None) is not None:
+                self._usage_card.setVisible(True)  # 申請のボタンは、使える量の枠の中にある
 
     def _run_cloud(self, fn, *args, on_done=None, **kwargs) -> None:
         worker = CloudCallWorker(fn, *args, **kwargs)
@@ -1148,6 +1198,10 @@ class TutorialGeneratePanel(QWidget):
     def _on_chain_toggled(self, checked: bool) -> None:
         # チェーンモードは常に3レベル全部を生成するため、単発用のレベル選択は無意味になる
         self._level_combo.setEnabled(not checked)
+        for button in self._level_buttons.values():
+            button.setEnabled(not checked)
+        self._level_hint.setText("3 本続けて作るので、レベルは選べません（基本 → 実務 → 設計の順）" if checked
+                                 else next((t for k, _l, t in self._LEVEL_CHOICES if k == self._level_combo.currentText()), ""))
 
     # ── 参考画像 ────────────────────────────────────────────────────────────────
 
@@ -1207,7 +1261,7 @@ class TutorialGeneratePanel(QWidget):
 
     def _refresh_model_label(self) -> None:
         if not self._target_model_path:
-            self._model_label.setText("選んでいません（モデルを使わずに生成します）")
+            self._model_label.setText("モデルを選んでください（選ぶまでは、「おまかせ」で作ります）")
             self._model_label.setToolTip("")
         else:
             path = Path(self._target_model_path)
@@ -1216,7 +1270,7 @@ class TutorialGeneratePanel(QWidget):
             except OSError:
                 size = "（ファイルが見つかりません）"
             self._model_label.setText(f"選んだモデル: {path.name}（{path.suffix.lstrip('.').upper() or '形式不明'}{size}）"
-                                      f"　場所: {path.parent}　→ このモデルを読み込んで生成します")
+                                      f"　場所: {path.parent}")
             self._model_label.setToolTip(self._target_model_path)
         self._refresh_advanced_title()
 
@@ -1226,21 +1280,39 @@ class TutorialGeneratePanel(QWidget):
         """生成に渡すモデル。「指定したモデル」を選んでいるときだけ（ほかの形を選んだら、モデルは使わない）。"""
         return self._target_model_path if getattr(self, "_source_mode", "auto") == "model" else ""
 
-    def _set_source(self, mode: str) -> None:
+    def _set_source(self, mode: str, persist: bool = False) -> None:
+        """元にする形を選ぶ。覚えるのは、利用者がボタンを押したときだけ（persist）。「自分のモデル」は覚えない（ファイルは毎回選ぶ）。"""
         mode = mode if mode in self._source_buttons else "auto"
         self._source_mode = mode
         self._source_buttons[mode].setChecked(True)
-        if mode != "model":
+        if persist and mode != "model":
             ui_state_set("tutorial_source", mode)
+        hint = getattr(self, "_source_hint", None)
+        if hint is not None:
+            hint.setText(self._SOURCE_HINTS.get(mode, ""))
+        row = getattr(self, "_model_row", None)
+        if row is not None:
+            row.setVisible(mode == "model")  # 選んだモデルの名前・場所と、変え方は、「自分のモデル」のときだけ
+
+    def _set_level(self, level: str, persist: bool = False) -> None:
+        """レベルを選ぶ。値は、見えない _level_combo に持たせる（"basic" / "applied" / "advanced"）。選んだものは覚える。"""
+        if level not in self._level_buttons:
+            level = "basic"
+        self._level_combo.setCurrentText(level)
+        self._level_buttons[level].setChecked(True)
+        tip = next((t for k, _label, t in self._LEVEL_CHOICES if k == level), "")
+        self._level_hint.setText(tip)
+        if persist:
+            ui_state_set("tutorial_level", level)
 
     def _on_source_clicked(self, mode: str) -> None:
         """元にする形を選ぶ。「指定したモデル」で、まだモデルを選んでいなければ、ファイルを選ぶ（選ばなければ、おまかせに戻す）。"""
         if mode == "model" and not self._target_model_path:
             self._on_pick_target_model()
             if not self._target_model_path:
-                self._set_source("auto")
+                self._set_source("auto", persist=True)
                 return
-        self._set_source(mode)
+        self._set_source(mode, persist=True)
 
     def _on_pick_target_model(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -1296,7 +1368,7 @@ class TutorialGeneratePanel(QWidget):
             return
         topic = self._topic_edit.text().strip()
         if not topic:
-            self._status.setText("トピックを入力してください")
+            self._status.setText("作りたいものを入れてください")
             return
         followup = requirements_override is not None
         requirements = requirements_override if followup else self._requirements_edit.toPlainText().strip()
@@ -1323,7 +1395,7 @@ class TutorialGeneratePanel(QWidget):
         self._set_busy(True)
 
         if self._chain_checkbox.isChecked() and not followup:
-            self._status.setText("3段階連続生成中（basic→applied→advanced）...")
+            self._status.setText("3 本続けて作っています（基本 → 実務 → 設計）…")
             chain_kwargs = {
                 "bridge_port":    cfg.get("local_port", 8766),
                 "project_dir":    cfg.get("local_bridge_dir", ""),
@@ -1346,7 +1418,7 @@ class TutorialGeneratePanel(QWidget):
 
         from tutorial_agent import TutorialAgent
 
-        self._status.setText("生成中...")
+        self._status.setText("作っています…（数分かかります）")
         self._agent = TutorialAgent(
             bridge_port=cfg.get("local_port", 8766),
             project_dir=cfg.get("local_bridge_dir", ""),
@@ -1411,6 +1483,8 @@ class TutorialGeneratePanel(QWidget):
         self._results_splitter.setVisible(on)
         self._save_btn.setVisible(on)
         self._discard_btn.setVisible(on)
+        self._usage_widget.set_friendly(not on)  # 利用者には「あと約 N 回分」。設定者には、トークン数・費用
+        self._refresh_usage()
 
     def _auto_save_if_user(self, result) -> None:
         """利用者（設定者でない人）のとき、最後まで終わった生成を、自動で保存して、動画を作り始める。途中で止まったものは、保存しない。"""
@@ -1448,10 +1522,13 @@ class TutorialGeneratePanel(QWidget):
             btn.setEnabled(True)
         self._followup_btn.setEnabled(True)  # 追加指示で、続きを作れる
         state = "完了" if result.completed else f"途中経過（{result.abort_reason}）"
-        self._status.setText(
-            f"{state} — ${result.cost_usd:.3f} / {result.iterations} ステップ。"
-            "内容を確認して「保存」を押してください（保存するまでファイルは書き込まれません）"
-        )
+        if self._developer:
+            self._status.setText(
+                f"{state} — ${result.cost_usd:.3f} / {result.iterations} ステップ。"
+                "内容を確認して「保存」を押してください（保存するまでファイルは書き込まれません）"
+            )
+        elif result.completed:
+            self._status.setText("できました。手順書を保存して、動画を作ります…")
         # 2026-11-17: 生成が終わったら、Guide タブを最新の手順にして、切り替える（切り替わりに気づかなかったという指摘）。
         # 保存前でも、手順は Guide タブで使える。切り替えない設定のときは、Guide タブの名前に印が付く。
         guide_note = self._announce_guide(result)
@@ -1496,7 +1573,7 @@ class TutorialGeneratePanel(QWidget):
         self._set_busy(False)
         self._generate_btn.setEnabled(True)
         if not results:
-            self._status.setText("3段階連続生成: すべてのレベルが失敗しました（進行ログを確認してください）")
+            self._status.setText("3 本続けて作る生成: すべてのレベルが失敗しました（もう一度、「生成」を押してください）")
             return
 
         tutorials_dir = self._tutorials_dir()
@@ -1578,7 +1655,7 @@ class TutorialGeneratePanel(QWidget):
         if cloud_records.is_budget_error(msg):
             self._show_budget_request(True)  # 予算切れ: その場で追加を申請できるようにする
         self._progress_log.append(f"エラー: {msg}")
-        self._status.setText(f"生成失敗: {msg}")
+        self._status.setText(f"うまく作れませんでした: {msg}")
         self._generate_btn.setEnabled(True)
         # サンドボックスが作られていた場合は削除だけ許可する
         if self._agent and self._agent.executor is not None:
@@ -1995,10 +2072,13 @@ class TutorialGeneratePanel(QWidget):
 
         self._save_btn.setEnabled(False)
         self._discard_btn.setEnabled(False)
-        self._status.setText(
-            f"保存しました: {md_path.name} / {json_path.name}"
-            "（watchdog が自動インデックス化します）"
-        )
+        if self._developer:
+            self._status.setText(
+                f"保存しました: {md_path.name} / {json_path.name}"
+                "（watchdog が自動インデックス化します）"
+            )
+        else:
+            self._status.setText(f"保存しました: {md_path.stem}")
         if skip_video:
             self._status.setText(f"{self._status.text()} / 打ち切りのため動画生成をスキップしました")
         else:
@@ -2046,7 +2126,7 @@ class TutorialGeneratePanel(QWidget):
         self._preview.clear()
         self._save_btn.setEnabled(False)
         self._discard_btn.setEnabled(False)
-        self._status.setText("破棄しました（サンドボックスは残っています。不要なら「サンドボックス削除」）")
+        self._status.setText("破棄しました（作業用のシーンは残っています。不要なら「後片付け」から消せます）")
 
     def _on_discard_chain_saves(self) -> None:
         """
@@ -2086,7 +2166,7 @@ class TutorialGeneratePanel(QWidget):
         if failed:
             self._status.setText("一部削除に失敗しました: " + "; ".join(failed))
         else:
-            self._status.setText("生成した3件を削除しました（サンドボックス・動画ファイルは残っています）")
+            self._status.setText("続けて作った 3 本を消しました（作業用のシーンと動画のファイルは残っています）")
 
     def _on_delete_sandbox(self) -> None:
         # 3段階連続生成モードで作られたサンドボックスがあればそちらを優先する
@@ -2107,7 +2187,7 @@ class TutorialGeneratePanel(QWidget):
         # する（実機で「サンドボックス削除でHoudiniがフリーズする」不具合として確認済み）。
         # バックグラウンドスレッドから呼ぶことで正しくメインスレッドへディスパッチされる。
         self._delete_sandbox_btn.setEnabled(False)
-        self._status.setText("サンドボックスを削除中...")
+        self._status.setText("作業用のシーンを消しています…")
         self._destroy_worker = _DestroySandboxWorker(agents)
         self._destroy_worker.done.connect(self._on_sandbox_destroyed)
         self._destroy_worker.failed.connect(self._on_sandbox_destroy_failed)
@@ -2115,11 +2195,11 @@ class TutorialGeneratePanel(QWidget):
 
     def _on_sandbox_destroyed(self) -> None:
         self._chain_agents = []  # 削除済みの参照を残さない（次回生成まで再利用させない）
-        self._status.setText("サンドボックスを削除しました")
+        self._status.setText("作業用のシーンを消しました")
 
     def _on_sandbox_destroy_failed(self, msg: str) -> None:
         self._delete_sandbox_btn.setEnabled(True)
-        self._status.setText(f"サンドボックス削除失敗: {msg}")
+        self._status.setText(f"作業用のシーンを消せませんでした: {msg}")
 
 
 # ─── 動画ライブラリ（保存済みチュートリアルの動画一覧・再生） ───────────────────────
@@ -2160,32 +2240,29 @@ class VideoLibraryPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setSpacing(4)
 
-        # 2 段にする（2026-11-18。以前は 5 つのボタンと状態が 1 行に並び、狭いペインで潰れていた）:
-        #   上段 = 選んだ動画への操作（主 = ダッシュボードへ、副 = 外部プレイヤー、危険 = 削除）
-        #   下段 = 一覧全体の操作（更新・未アップロードをすべて）と、状態の 1 行
+        # 2026-12-02: 主ボタンは「▶ 再生」。ギャラリー（ダッシュボードの動画ページ）への投稿は、接続・アカウントで設定してあるときだけ出す
+        # （アーティストの多くは使わない）。選んだ動画への操作（再生・ギャラリーへ・削除）と、一覧全体の操作（更新）に分ける。
         self._current_video_path: Path | None = None
         selection_row = QHBoxLayout()
         selection_row.setSpacing(px(6))
-        # ダッシュボードの「動画」ページ（ギャラリー）へのアップロード（2026-10-22追加）。
-        # 以前は、Houdini の中・ローカルで確認するだけで、ダッシュボードにはほとんど載っていなかった。
-        self._upload_btn = QPushButton("選択をダッシュボードへ")
-        self._upload_btn.setEnabled(False)
-        self._upload_btn.setStyleSheet(button_qss("primary"))
-        self._upload_btn.setToolTip("選択した動画を、ダッシュボードの動画ページへアップロードします（すでにあるものは省略。大きい動画は分けて送ります）")
-        self._upload_btn.clicked.connect(lambda: self._start_upload(selected_only=True))
-        selection_row.addWidget(self._upload_btn)
-        # 2026-09-13追加: 埋め込みQtWebEngineプレイヤーが再生できない・止まる場合の保険
-        # （TutorialGeneratePanel._on_open_in_external_playerと同じ理由）。
-        self._external_player_btn = QPushButton("外部プレイヤーで開く")
+        # 2026-09-13追加: 埋め込みQtWebEngineプレイヤーが再生できない・止まるため、OS 標準のプレイヤー（Houdini と別のプロセス）で開く
+        self._external_player_btn = QPushButton("▶ 再生")
         self._external_player_btn.setEnabled(False)
+        self._external_player_btn.setStyleSheet(button_qss("primary"))
+        self._external_player_btn.setToolTip("選んだ動画を、OS 標準のプレイヤーで再生します（一覧をダブルクリックでも）")
         self._external_player_btn.clicked.connect(self._on_open_in_external_player)
         selection_row.addWidget(self._external_player_btn)
+        # ギャラリーへのアップロード（2026-10-22追加）。接続・アカウントの「動画・ギャラリー」で URL とトークンを入れたときだけ出す
+        self._upload_btn = QPushButton("ギャラリーに載せる")
+        self._upload_btn.setEnabled(False)
+        self._upload_btn.setToolTip("選択した動画を、ダッシュボードの動画ページ（ギャラリー）へアップロードします（すでにあるものは省略。大きい動画は分けて送ります）")
+        self._upload_btn.clicked.connect(lambda: self._start_upload(selected_only=True))
+        selection_row.addWidget(self._upload_btn)
         selection_row.addStretch()
         # 選択した動画（複数選択可、Ctrl/Shiftクリック）だけを削除する（2026-09-12追加）。
         # 削除対象は動画ファイルとサイドカー（<名前>.video.txt）のみで、チュートリアル
         # 本体（.md/.json）やスクリーンショットマニフェストは対象外にしている
-        # （「動画の一括削除」という要望のスコープを動画ファイル自体に絞るため）。
-        self._delete_btn = QPushButton("選択した動画を削除")
+        self._delete_btn = QPushButton("選んだ動画を削除")
         self._delete_btn.setEnabled(False)
         self._delete_btn.setStyleSheet(button_qss("danger"))
         self._delete_btn.clicked.connect(self._on_delete_selected)
@@ -2197,12 +2274,13 @@ class VideoLibraryPanel(QWidget):
         refresh_btn = action_button("refresh", "一覧を更新")
         refresh_btn.clicked.connect(self.refresh)
         library_row.addWidget(refresh_btn)
-        self._upload_all_btn = QPushButton("未アップロードをすべて")
+        self._upload_all_btn = QPushButton("まだ載せていない動画を、すべてギャラリーへ")
         self._upload_all_btn.setToolTip("動画エンジンの出力にある動画のうち、ダッシュボードにまだ無いものを、すべてアップロードします")
         self._upload_all_btn.clicked.connect(lambda: self._start_upload(selected_only=False))
         library_row.addWidget(self._upload_all_btn)
         library_row.addStretch()
         layout.addLayout(library_row)
+        self._apply_gallery_visibility()
         self._upload_worker: GalleryUploadWorker | None = None
         self._status = token_usage.fit_label(QLabel(""))
         self._status.setStyleSheet(type_qss("caption", COLOR_MUTED))
@@ -2226,7 +2304,7 @@ class VideoLibraryPanel(QWidget):
         self._list.setSpacing(4)
         self._list.setWordWrap(True)
         self._list.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self._list.setToolTip("ダブルクリックで外部プレイヤーで再生します（Ctrl/Shiftクリックで複数選択）")
+        self._list.setToolTip("ダブルクリックで再生します（Ctrl/Shiftクリックで複数選択）")
         self._list.currentItemChanged.connect(self._on_select)
         self._list.itemDoubleClicked.connect(lambda _item: self._on_open_in_external_player())
         self._list.itemSelectionChanged.connect(
@@ -2240,6 +2318,13 @@ class VideoLibraryPanel(QWidget):
         "text-align:center;font-size:10px;}"
         "QProgressBar::chunk{background:%s;border-radius:3px;}"
     )
+
+    def _apply_gallery_visibility(self) -> None:
+        """ギャラリーへの投稿は、URL とトークンが設定されているときだけ出す。"""
+        cfg = self._cfg_getter() or {}
+        configured = bool(str(cfg.get("gallery_url", "")).strip() and str(cfg.get("gallery_token", "")).strip())
+        self._upload_btn.setVisible(configured)
+        self._upload_all_btn.setVisible(configured)
 
     def _update_upload_buttons(self) -> None:
         busy = self._upload_worker is not None and self._upload_worker.isRunning()
@@ -2342,6 +2427,7 @@ class VideoLibraryPanel(QWidget):
         if self._list.currentItem() is not None:
             current_path = self._list.currentItem().data(Qt.UserRole)
         self._list.clear()
+        self._apply_gallery_visibility()
 
         tutorials_dir = self._tutorials_dir()
         if tutorials_dir is None:
@@ -2379,7 +2465,7 @@ class VideoLibraryPanel(QWidget):
             if current_path == str(video_path):
                 restored_item = item
 
-        self._status.setText(f"{self._list.count()} 件 / 合計 {self._format_size(total_bytes)}")
+        self._status.setText(f"動画 {self._list.count()} 本（合計 {self._format_size(total_bytes)}）。ダブルクリックで再生できます")
         if restored_item is not None:
             self._list.setCurrentItem(restored_item)
         self._delete_btn.setEnabled(len(self._list.selectedItems()) > 0)
@@ -2671,35 +2757,79 @@ class TutorialHistoryPanel(QWidget):
         QTimer.singleShot(4000, self._resend_pending_feedback)
 
     def _build_ui(self) -> None:
+        # 2026-12-02: アーティスト向けに組み直し。上から「探す（検索・未評価のみ）→ 一覧 → 選んだものの操作（動画・図・評価）」。
+        # 以前は、10 個ほどの部品が 1 行に並び、狭いペインで潰れていた。一覧と詳細は、縦に分ける（横に並べると、一覧が細くて題名が読めない）。
         layout = QVBoxLayout(self)
-        layout.setSpacing(4)
+        layout.setContentsMargins(px(6), px(6), px(6), px(6))
+        layout.setSpacing(px(6))
 
-        toolbar = QHBoxLayout()
+        search_row = QHBoxLayout()
+        search_row.setSpacing(px(6))
+        # タイトル・難易度での絞り込み。一覧は refresh() で全件読み込み済みなので、ディスクへは再アクセスせず、表示/非表示だけで済ませる（2026-08-31）
+        self._search_box = QLineEdit()
+        self._search_box.setMinimumHeight(px(30))
+        self._search_box.setClearButtonEnabled(True)
+        self._search_box.setPlaceholderText("保存したチュートリアルを探す（題名・レベル）")
+        self._search_box.textChanged.connect(self._apply_filter)
+        search_row.addWidget(self._search_box, stretch=1)
         refresh_btn = action_button("refresh", "一覧を更新")
         refresh_btn.clicked.connect(self.refresh)
-        toolbar.addWidget(refresh_btn)
+        search_row.addWidget(refresh_btn)
+        layout.addLayout(search_row)
 
-        # タイトル・難易度での絞り込み。一覧はrefresh()で全件読み込み済みなので、
-        # ディスクへは再アクセスせずQListWidgetItemの表示/非表示切替だけで済ませる
-        # （2026-08-31、生成本数が増えるほど目的のチュートリアルを探しにくくなるため追加）。
-        self._search_box = QLineEdit()
-        self._search_box.setPlaceholderText("タイトル・難易度で検索…")
-        self._search_box.textChanged.connect(self._apply_filter)
-        toolbar.addWidget(self._search_box, stretch=1)
-
+        filter_row = QHBoxLayout()
+        filter_row.setSpacing(px(6))
         # 評価の付け忘れを探すための絞り込み（2026-10-28）。促しはせず、探したいときに押してもらう。
         self._unrated_btn = QPushButton("未評価のみ")
         self._unrated_btn.setCheckable(True)
         self._unrated_btn.setToolTip("まだ👍/👎を付けていないチュートリアルだけを一覧に出します")
         self._unrated_btn.toggled.connect(lambda _checked: self._apply_filter(self._search_box.text()))
-        toolbar.addWidget(self._unrated_btn)
+        filter_row.addWidget(self._unrated_btn)
+        self._status = token_usage.fit_label(QLabel(""))
+        self._status.setStyleSheet(type_qss("caption", COLOR_MUTED))
+        filter_row.addWidget(self._status, stretch=1)
+        layout.addLayout(filter_row)
 
-        # 簡易（直列チェーンを折り畳んだ集約表示） / 詳細（全ノード表示）の切替。
-        # ノード数が多い（既定 30 超）チュートリアルを開いたときは簡易を既定選択にする
-        # （197ノード級の生成物を全部展開すると判読不能になるため）。
-        # ボタン名だけでは違いが伝わらない（実機で「違いが分からない」と報告された）ため、
-        # ツールチップで具体的に何をする表示モードなのかを明記する。
-        self._simple_btn = QPushButton("簡易")
+        splitter = QSplitter(Qt.Vertical)
+        splitter.setChildrenCollapsible(False)
+
+        self._list = QListWidget()
+        self._list.setMinimumHeight(px(110))
+        self._list.currentItemChanged.connect(self._on_select)
+        splitter.addWidget(self._list)
+
+        detail_box = QWidget()
+        detail_layout = QVBoxLayout(detail_box)
+        detail_layout.setContentsMargins(0, 0, 0, 0)
+        detail_layout.setSpacing(px(6))
+
+        self._detail = QLabel("")
+        self._detail.setStyleSheet(type_qss("caption", "#e2e8f0") + "background:#1e293b;padding:4px 8px;")
+        token_usage.fit_label(self._detail)
+        detail_layout.addWidget(self._detail)
+
+        # 選んだチュートリアルの動画（<名前>.video.txt サイドカー）があるときだけ有効（2026-09-12）。押すと「Movie」タブへ切り替えて再生する
+        action_row = QHBoxLayout()
+        action_row.setSpacing(px(6))
+        self._open_video_btn = QPushButton("▶ 動画を見る")
+        self._open_video_btn.setEnabled(False)
+        self._open_video_btn.setStyleSheet(button_qss("primary"))
+        self._open_video_btn.clicked.connect(self._on_open_video_clicked)
+        action_row.addWidget(self._open_video_btn)
+        # 動画生成ログ（<名前>_video_factory.log、video_factory_bridge.py 参照）を見る（2026-09-20）。動画がまだ無い（生成中・失敗）ときも、ログがあれば見られる
+        self._video_log_btn = QPushButton("動画ができないとき: ログを見る")
+        self._video_log_btn.setEnabled(False)
+        self._video_log_btn.setToolTip("動画の生成の記録を見ます。うまく動画ができなかったときに、原因を探せます")
+        self._video_log_btn.clicked.connect(self._on_view_video_log)
+        action_row.addWidget(self._video_log_btn)
+        action_row.addStretch()
+        detail_layout.addLayout(action_row)
+
+        # ノードの図の見せ方。簡易 / 詳細の切替。ノード数が多い（既定 30 超）ときは簡易を既定にする
+        # （197 ノード級の生成物を全部展開すると判読不能になるため）。違いが伝わるよう、ツールチップに具体的に書く。
+        view_row = QHBoxLayout()
+        view_row.setSpacing(px(6))
+        self._simple_btn = QPushButton("図を簡易表示")
         self._simple_btn.setCheckable(True)
         self._simple_btn.setChecked(True)
         self._simple_btn.setToolTip(
@@ -2707,7 +2837,7 @@ class TutorialHistoryPanel(QWidget):
             "1つの緑色の集約ノードにまとめて表示します。ノード数が多いチュートリアルの\n"
             "全体の流れをざっと把握するのに向いています。"
         )
-        self._detail_btn = QPushButton("詳細")
+        self._detail_btn = QPushButton("図を詳細表示")
         self._detail_btn.setCheckable(True)
         self._detail_btn.setToolTip(
             "折り畳みをせず、Houdini上で実際に作られた全ノードを1つずつ表示します。\n"
@@ -2718,46 +2848,17 @@ class TutorialHistoryPanel(QWidget):
         self._view_mode_group.addButton(self._simple_btn)
         self._view_mode_group.addButton(self._detail_btn)
         self._view_mode_group.buttonClicked.connect(self._on_view_mode_changed)
-        toolbar.addWidget(self._simple_btn)
-        toolbar.addWidget(self._detail_btn)
-
-        self._copy_mermaid_btn = action_button("share", "ノードグラフを Mermaid 記法でコピー(共有用。貼り付け先で図になります)")
+        view_row.addWidget(self._simple_btn)
+        view_row.addWidget(self._detail_btn)
+        view_row.addStretch()
+        self._copy_mermaid_btn = action_button("share", "ノードの図を Mermaid 記法でコピー（共有用。貼り付け先で図になります）")
         self._copy_mermaid_btn.clicked.connect(self._on_copy_mermaid)
-        toolbar.addWidget(self._copy_mermaid_btn)
-
+        view_row.addWidget(self._copy_mermaid_btn)
         # ホイールで拡大したりドラッグで動かして見失ったときに、グラフ全体を表示に収め直す。
-        self._fit_graph_btn = action_button("fit", "ノードグラフ全体を表示")
+        self._fit_graph_btn = action_button("fit", "ノードの図の全体を表示")
         self._fit_graph_btn.clicked.connect(lambda: self._graph_view.fit_all())
-        toolbar.addWidget(self._fit_graph_btn)
-
-        # 選択中のチュートリアルに動画（<名前>.video.txtサイドカー）が見つかった場合のみ
-        # 有効化する（2026-09-12追加）。押すと「動画」タブへ切り替えて再生する。
-        self._open_video_btn = QPushButton("▶ 動画を再生")
-        self._open_video_btn.setEnabled(False)
-        self._open_video_btn.clicked.connect(self._on_open_video_clicked)
-        toolbar.addWidget(self._open_video_btn)
-
-        # 動画生成ログ（<名前>_video_factory.log、video_factory_bridge.py参照）を見る
-        # ボタン（2026-09-20追加）。生成直後のTutorialタブでしかポーリング表示できず、
-        # パネルを閉じた後や別のチュートリアルを見ている間は進捗を追えなかったという
-        # 実機フィードバックへの対応。動画自体がまだ無い（生成中・失敗）場合でも、
-        # ログファイルさえ残っていれば内容を確認できる。
-        self._video_log_btn = QPushButton("動画生成ログを見る")
-        self._video_log_btn.setEnabled(False)
-        self._video_log_btn.clicked.connect(self._on_view_video_log)
-        toolbar.addWidget(self._video_log_btn)
-
-        self._status = token_usage.fit_label(QLabel(""))
-        self._status.setStyleSheet("color:#94a3b8;font-size:11px;")
-        toolbar.addWidget(self._status)
-        toolbar.addStretch()
-        layout.addLayout(toolbar)
-
-        splitter = QSplitter(Qt.Horizontal)
-
-        self._list = QListWidget()
-        self._list.currentItemChanged.connect(self._on_select)
-        splitter.addWidget(self._list)
+        view_row.addWidget(self._fit_graph_btn)
+        detail_layout.addLayout(view_row)
 
         right = QSplitter(Qt.Vertical)
         self._graph_scene = _NodeGraphScene()
@@ -2770,18 +2871,12 @@ class TutorialHistoryPanel(QWidget):
         self._style_markdown_view(self._md_view)
         right.addWidget(self._md_view)
         right.setSizes([250, 350])
+        detail_layout.addWidget(right, stretch=1)
 
-        splitter.addWidget(right)
-        splitter.setSizes([200, 500])
+        self._build_feedback_ui(detail_layout)
+        splitter.addWidget(detail_box)
+        splitter.setSizes([px(170), px(520)])
         layout.addWidget(splitter, stretch=1)
-
-        self._detail = QLabel("")
-        self._detail.setStyleSheet(
-            "background:#1e293b;color:#e2e8f0;padding:4px 8px;font-size:11px;"
-        )
-        token_usage.fit_label(self._detail)
-        layout.addWidget(self._detail)
-        self._build_feedback_ui(layout)
 
     # ── 評価（good/bad・タグ・メモ）と、そこからの学習（2026-10-05追加） ─────────────────
 
@@ -2794,8 +2889,12 @@ class TutorialHistoryPanel(QWidget):
         self._resend_worker: FeedbackResendWorker | None = None
         self._loading_feedback = False
 
+        # 評価（任意）。選んだチュートリアルに、役に立ったか。ふだん使うのは 👍/👎 だけ。理由タグ・メモは、書きたいときに（2026-12-02）
+        rate_caption = QLabel("役に立ちましたか？（任意）")
+        rate_caption.setStyleSheet(type_qss("caption", COLOR_MUTED))
+        layout.addWidget(rate_caption)
         row = QHBoxLayout()
-        row.addWidget(QLabel("評価:"))
+        row.setSpacing(px(6))
         self._good_btn = action_button("thumbUp", "良い(このチュートリアルを「良い」と評価して保存。理由タグ・メモは後から付けられます)", checkable=True)
         self._bad_btn = action_button("thumbDown", "悪い(「悪い」と評価して保存。理由タグやメモを付けると、教訓の候補作りに使えます)", checkable=True)
         for btn in (self._good_btn, self._bad_btn):
@@ -2855,7 +2954,10 @@ class TutorialHistoryPanel(QWidget):
         row.addWidget(self._fb_clear_btn)
         layout.addLayout(row)
 
-        row2 = QHBoxLayout()
+        # 評価の集計・教訓は、設定者（管理者）だけ（set_developer_view）。利用者には出さない
+        self._admin_row = QWidget()
+        row2 = QHBoxLayout(self._admin_row)
+        row2.setContentsMargins(0, 0, 0, 0)
         self._report_btn = QPushButton("評価の集計…")
         self._report_btn.setToolTip("モデル・レベル・領域・理由タグ別の好評率と、平均コスト・反復回数などを表示します")
         self._report_btn.clicked.connect(self._on_show_report)
@@ -2867,7 +2969,11 @@ class TutorialHistoryPanel(QWidget):
         row2.addWidget(self._report_btn)
         row2.addWidget(self._lessons_btn)
         row2.addWidget(self._fb_status, stretch=1)
-        layout.addLayout(row2)
+        layout.addWidget(self._admin_row)
+
+    def set_developer_view(self, on: bool) -> None:
+        """評価の集計・教訓は、設定者だけに出す。"""
+        self._admin_row.setVisible(bool(on))
 
     def _on_copy_markdown(self) -> None:
         md_path = self._current_md_path()

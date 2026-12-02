@@ -262,7 +262,7 @@ class ReferenceWidget(QWidget):
         self._described_only.setChecked(not self._author())  # 開発者は、説明の無いものも見て、作る
         self._described_only.setToolTip("Cloudflare に、説明が置いてある項目だけを、一覧に出します（通信できないときは、全部）")
         self._described_only.toggled.connect(self._reload)
-        self._media_only = QCheckBox("撮影のあるものだけ")
+        self._media_only = QCheckBox("画像・動きがあるものだけ")
         self._media_only.setToolTip("適用前後の画像・ノード画面・動きが、置いてある項目だけを、一覧に出します（一覧の「▶」が付いたもの）")
         self._media_only.toggled.connect(self._reload)
         self._create_custom = QPushButton("この名前で作る")
@@ -275,6 +275,11 @@ class ReferenceWidget(QWidget):
         row.addStretch()
         row.addWidget(self._create_custom)
         root.addLayout(row)
+
+        # 一覧の印の意味（2026-12-02。印だけでは、何を表すのか分からなかった）
+        legend = QLabel(f"{_USED_MARK.strip()} このチュートリアルで使った　{_MEDIA_MARK.strip()} 適用前後の画像・動きがある")
+        legend.setStyleSheet(type_qss("caption", "#94a3b8"))
+        root.addWidget(legend)
 
         split = QSplitter(Qt.Vertical)
         self._list = QListWidget()

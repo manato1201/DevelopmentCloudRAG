@@ -713,7 +713,7 @@ def level_hint(current_path: str, expected_path: str) -> str:
 # ── Houdini の画面を動かす（hou は引数。画面を書き換えず、示すだけ） ───────────────
 
 _MAX_SEARCH = 3000
-_BASE_LABEL = {"own": "自分のネットワーク", "sandbox": "サンドボックス"}
+_BASE_LABEL = {"own": "自分のネットワーク", "sandbox": "作業用シーン"}
 
 
 def _panes_of_type(hou, pane_type) -> list:
@@ -970,7 +970,7 @@ def resolve_step_target(hou, step: dict, sandbox_path: str = "", mode: str = "au
     container = None
     container_exact = False
     if mode == "sandbox" and not sandbox_path:
-        notes.append("この案内データには、サンドボックスのパスがありません（以前の保存）。「自分のネットワーク」で案内します")
+        notes.append("この案内データには、作業用シーンのパスがありません（以前の保存）。「自分のネットワーク」で案内します")
         bases = _bases("own", sandbox_path, create)
     for label, root_path in bases:
         found, why = _search_base(hou, root_path, label, name, rel, type_name, create, default_container)
@@ -980,10 +980,10 @@ def resolve_step_target(hou, step: dict, sandbox_path: str = "", mode: str = "au
             container_exact = found.container_exact
         if found.node is not None:
             if label == "sandbox" and mode == "auto":
-                found.note = (f"自分のネットワークには見つからないので、サンドボックスの実物 {found.node.path()} を示しました（見本です）"
+                found.note = (f"自分のネットワークには見つからないので、作業用シーンの実物 {found.node.path()} を示しました（見本です）"
                               + (f"。{found.note}" if found.note else ""))
             elif found.note == "" and label == "sandbox":
-                found.note = "サンドボックスの実物を示しました（見本です）"
+                found.note = "作業用シーンの実物を示しました（見本です）"
             found.expected = expected
             return found
     reason = f"「{name or step.get('node_label') or '？'}」" + (f"（{expected}）" if expected else "") + "は見つかりません"
@@ -1449,7 +1449,7 @@ def where_report(current: str, places: dict, sandbox_path: str = "") -> tuple[st
     example = str(places.get("sandbox_network") or "").rstrip("/")
     cur = (current or "").rstrip("/")
     if cur and example and cur == example:
-        return (f"お手本（生成したサンドボックス）を見ています: {current}\n自分の作業場所: {expected}（「作業場所に戻る」で戻れます）", "example")
+        return (f"お手本（生成した作業用シーン）を見ています: {current}\n自分の作業場所: {expected}（「作業場所に戻る」で戻れます）", "example")
     severity = location_severity(current, expected)
     if severity == "same":
         return (location_status(current, expected)[0], "same")
@@ -1459,10 +1459,10 @@ def where_report(current: str, places: dict, sandbox_path: str = "") -> tuple[st
     mine = (sandbox_path or "").rstrip("/")
     where = f"いまのネットワーク: {current}\nこの手順の場所: {expected}（違います）"
     if other and other != mine:
-        note = "前に生成した、別のお手本（サンドボックス）の中です。自分の作業場所へ移ってください"
+        note = "前に生成した、別のお手本（作業用シーン）の中です。自分の作業場所へ移ってください"
         return (f"⚠ 別のお手本の中にいます\n{where}\n{note}（{level_hint(current, expected)}）", "level")
     if other:
-        return (f"お手本（生成したサンドボックス）の中です: {current}\n自分の作業場所: {expected}（「作業場所に戻る」で戻れます）", "name")
+        return (f"お手本（生成した作業用シーン）の中です: {current}\n自分の作業場所: {expected}（「作業場所に戻る」で戻れます）", "name")
     if severity == "level":
         return (f"⚠ 階層が違います\n{where}\n{level_hint(current, expected)}", "level")
     return (f"{where}\n（名前の違う、自分の作業場所なら、そのままで構いません）", "name")
@@ -1554,7 +1554,7 @@ def create_step_node(hou, step: dict, network_path: str) -> str:
     if net is None:
         return "いま開いているネットワークが分かりません（ネットワークエディタで、作る場所を開いてから押してください）"
     if not (_is_own_workplace(path) or path == OWN_ROOT):
-        return f"お手本（サンドボックス）や /obj の外には作りません。自分の作業場所を開いてから押してください（いま: {path}）"
+        return f"お手本（作業用シーン）や /obj の外には作りません。自分の作業場所を開いてから押してください（いま: {path}）"
     if _locked(net):
         return f"{path} は、鍵の掛かったアセット（Houdini 付属のノードなど）の中なので、ノードを作れません"
     current = network_child_category(hou, path)

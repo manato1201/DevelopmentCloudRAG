@@ -31,7 +31,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from panel_actions import COLOR_MUTED, px, type_qss
+from panel_actions import COLOR_MUTED, COLOR_TEXT, px, type_qss
 from panel_motion import Spring
 
 _LOG_RELATIVE_PATH = Path("logs") / "houdini_token_usage.jsonl"
@@ -108,6 +108,7 @@ def average_recent(bridge_dir: str, limit: int = _ESTIMATE_RECENT_LIMIT) -> Opti
         "count": count,
         "avg_cost_usd": sum(r.get("cost_usd", 0.0) for r in recent) / count,
         "avg_elapsed_seconds": sum(r.get("elapsed_seconds", 0.0) for r in recent) / count,
+        "avg_tokens": sum(r.get("total_tokens", 0) for r in recent) / count,
         "completed_rate": sum(1 for r in recent if r.get("completed")) / count,
     }
 
@@ -282,6 +283,10 @@ class TokenUsageWidget(QWidget):
     def __init__(self, parent: Optional[QWidget] = None, compact: bool = False) -> None:
         super().__init__(parent)
         self._compact = compact
+        self._friendly = False  # 2026-12-01: アーティスト向けの言い方（あと約 N 回分）。設定者には、従来の数字
+        self._quota: Optional[tuple] = None  # 最後に表示したサーバー残高（balance, capacity, interval, reset_at）
+        self._avg_tokens = 0.0
+        self._avg_minutes: Optional[float] = None
         align = Qt.AlignLeft | Qt.AlignVCenter if compact else Qt.AlignCenter
         self._sub_color = COLOR_MUTED
 
@@ -294,7 +299,7 @@ class TokenUsageWidget(QWidget):
 
         self._detail = QLabel("")
         self._detail.setAlignment(align)
-        self._detail.setStyleSheet(type_qss("body") + "font-weight:bold;")
+        self._detail.setStyleSheet(type_qss("body", COLOR_TEXT) + "font-weight:bold;")
         fit_label(self._detail)
 
         self._sub = QLabel("")
@@ -322,13 +327,11 @@ class TokenUsageWidget(QWidget):
             layout.addWidget(self._gauge, alignment=Qt.AlignTop)
             column = QVBoxLayout()
             column.setSpacing(px(1))
-            head = QHBoxLayout()  # 「残量」と「残高 / 上限」は 1 行に並べる(縦に場所を取らない)
-            head.setSpacing(px(8))
+            # 2026-12-02: 数字（あと約 N 回分）を 1 行目に、見出し（生成に使える量）を 2 行目に、縦に並べる。
+            # 横に並べると、下の長い説明に押されて、数字が潰れて見えなくなることがあった。
             self._detail.setWordWrap(False)
-            self._detail.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)  # 数字は切らずに、残りを説明に回す
-            head.addWidget(self._detail)
-            head.addWidget(self._label, stretch=1)
-            column.addLayout(head)
+            column.addWidget(self._detail)
+            column.addWidget(self._label)
             for label in texts[2:]:
                 column.addWidget(label)
             column.addStretch()
@@ -345,6 +348,15 @@ class TokenUsageWidget(QWidget):
         self._sub.setText(text)
         self._sub.setStyleSheet(type_qss("caption", color))
 
+    def set_friendly(self, on: bool) -> None:
+        """アーティスト向けの表示にする（あと約 N 回分。ドル・トークン数・累積は出さない）。設定者は従来どおり。"""
+        self._friendly = bool(on)
+        self._label.setText("生成に使える量" if on else "Claudeトークン残量（サーバー管理）")
+        if self._quota is None:
+            self._set_unknown()
+        else:
+            self._render_quota()
+
     def set_server_quota(
         self,
         balance: Optional[int],
@@ -353,24 +365,41 @@ class TokenUsageWidget(QWidget):
         reset_at: Optional[str] = None,
     ) -> None:
         """Cloudflareから返された最新のClaudeトークン残高/上限/回復タイミングを表示する（唯一の正）。"""
+        self._quota = (balance, capacity, reset_interval_hours, reset_at)
+        self._render_quota()
+
+    def _render_quota(self) -> None:
+        if self._quota is None:
+            return
+        balance, capacity, reset_interval_hours, reset_at = self._quota
         if capacity is None:
             self._gauge.set_percent(100.0)
-            self._detail.setText("無制限")
-            self._set_sub("このAPIキーにはClaudeトークン上限が設定されていません", COLOR_MUTED)
+            self._detail.setText("使い放題" if self._friendly else "無制限")
+            self._set_sub("" if self._friendly else "このAPIキーにはClaudeトークン上限が設定されていません", COLOR_MUTED)
             return
+        balance = balance or 0
         percent = (balance / capacity * 100.0) if capacity > 0 else 0.0
         self._gauge.set_percent(percent)
-        self._detail.setText(f"{balance:,} / {capacity:,}")
         recovery_note = _format_recovery_note(reset_interval_hours, reset_at)
+        if self._friendly:
+            if balance <= 0:
+                self._detail.setText("使い切りました")
+            elif self._avg_tokens > 0:
+                self._detail.setText(f"あと約 {max(1, int(balance // self._avg_tokens))} 回分")
+            else:
+                self._detail.setText(f"残り {percent:.0f}%")
+        else:
+            self._detail.setText(f"{balance:,} / {capacity:,}")
         if percent <= 15:
-            self._set_sub(f"残量が少なくなっています。{recovery_note}", "#e07a5f")
+            self._set_sub(f"残りが少なくなっています。{recovery_note}", "#e07a5f")
         else:
             self._set_sub(recovery_note, COLOR_MUTED)
 
     def _set_unknown(self) -> None:
+        self._quota = None
         self._gauge.set_percent(100.0)
-        self._detail.setText("未取得")
-        self._set_sub("チュートリアルを1回生成すると表示されます", COLOR_MUTED)
+        self._detail.setText("まだ分かりません" if self._friendly else "未取得")
+        self._set_sub("1 回作ると、ここに出ます" if self._friendly else "チュートリアルを1回生成すると表示されます", COLOR_MUTED)
 
     def refresh(self, bridge_dir: str) -> None:
         """
@@ -378,6 +407,8 @@ class TokenUsageWidget(QWidget):
         判定には使わない）があればそれを表示し、無ければ「未取得」にする。
         ローカル生成ログの累積は下部に小さく参考表示する。
         """
+        estimate = average_recent(bridge_dir)
+        self._avg_tokens = float(estimate["avg_tokens"]) if estimate else 0.0
         cached = load_cached_server_quota(bridge_dir)
         if cached is not None:
             self.set_server_quota(
@@ -390,7 +421,7 @@ class TokenUsageWidget(QWidget):
             self._set_unknown()
 
         summary = load_summary(bridge_dir)
-        if summary["record_count"] > 0:
+        if summary["record_count"] > 0 and not self._friendly:
             self._local_sub.setText(
                 f"（このHoudiniでの累積: {summary['total_tokens']:,} トークン / "
                 f"${summary['total_cost_usd']:.3f} / 生成{summary['record_count']}回・参考値）"
@@ -398,12 +429,14 @@ class TokenUsageWidget(QWidget):
         else:
             self._local_sub.setText("")
 
-        estimate = average_recent(bridge_dir)
         if estimate is not None:
             minutes = estimate["avg_elapsed_seconds"] / 60
-            self._estimate_label.setText(
-                f"次の生成の目安: 約${estimate['avg_cost_usd']:.2f} / 約{minutes:.1f}分"
-                f"（直近{estimate['count']}回の平均、完了率{estimate['completed_rate']:.0%}）"
-            )
+            if self._friendly:
+                self._estimate_label.setText(f"1 回に、だいたい {max(1, round(minutes))} 分かかります")
+            else:
+                self._estimate_label.setText(
+                    f"次の生成の目安: 約${estimate['avg_cost_usd']:.2f} / 約{minutes:.1f}分"
+                    f"（直近{estimate['count']}回の平均、完了率{estimate['completed_rate']:.0%}）"
+                )
         else:
             self._estimate_label.setText("")

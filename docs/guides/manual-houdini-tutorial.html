@@ -53,6 +53,7 @@
   th { background:var(--code-bg); white-space:nowrap; }
   main img { display:block; height:auto; width:min(1500px, 96vw); max-width:none; position:relative; left:50%;
     transform:translateX(-50%); margin:1.2rem 0 .4rem; border:1px solid var(--border); border-radius:12px; background:var(--panel); }
+  main img.screen { width:auto; max-width:min(520px, 100%); left:auto; transform:none; margin:1rem auto .4rem; }  /* パネルの画面写真（縦長。引き伸ばさない） */
   main a:has(> img) { display:block; }
   @media print { main img { width:100%; left:0; transform:none; } }
   .mermaid { background:var(--panel); border:1px solid var(--border); border-radius:12px;
@@ -75,7 +76,7 @@
 <header class="hero">
   <span class="badge">取扱説明書（Houdini）</span>
   <h1>Houdini チュートリアル生成パネル 取扱説明書</h1>
-  <div class="meta">HTML生成: 2026-12-01（元: docs/guides/manual-houdini-tutorial.md）</div>
+  <div class="meta">HTML生成: 2026-12-02（元: docs/guides/manual-houdini-tutorial.md）</div>
 </header>
 <nav class="toc"><details open><summary>目次</summary><ol><li><a href="#1-これは何か">1. これは何か</a></li><li><a href="#2-必要なもの">2. 必要なもの</a></li><li><a href="#3-導入約5分">3. 導入（約5分）</a><ol><li><a href="#画面の構成タブとメニュー">画面の構成（タブとメニュー）</a></li><li><a href="#reference-タブノードの説明">Reference タブ（ノードの説明）</a></li><li><a href="#浮かぶパネルとパネルを-2-つ開いたとき">浮かぶパネルと、パネルを 2 つ開いたとき</a></li><li><a href="#chat-の答え方">Chat の答え方</a></li><li><a href="#chat-の回答のリンク">Chat の回答のリンク</a></li></ol></li><li><a href="#4-はじめての1本">4. はじめての1本</a></li><li><a href="#5-画面の説明tutorial-タブ">5. 画面の説明（Tutorial タブ）</a><ol><li><a href="#レベルの意味">レベルの意味</a></li></ol></li><li><a href="#6-生成結果の読み方">6. 生成結果の読み方</a><ol><li><a href="#guide-タブ手順を1つずつ案内する">Guide タブ（手順を1つずつ案内する）</a></li></ol></li><li><a href="#7-解説動画">7. 解説動画</a><ol><li><a href="#ダッシュボードの動画ページに載せる">ダッシュボードの「動画」ページに載せる</a></li></ol></li><li><a href="#8-履歴と評価ご協力のお願い">8. 履歴と評価（ご協力のお願い）</a></li><li><a href="#9-費用と上限">9. 費用と上限</a></li><li><a href="#10-データの扱い送られるもの">10. データの扱い（送られるもの）</a></li><li><a href="#11-困ったとき">11. 困ったとき</a></li><li><a href="#12-アンインストール">12. アンインストール</a></li></ol></details></nav>
 <main>
@@ -136,6 +137,8 @@
 <li>メニューの <strong>Windows → Python Panel → RAGReel Tutorial</strong>、または、ペインのタブの「＋」→「New Pane Tab Type」→（Misc の中の）<strong>RAGReel Tutorial</strong> を選びます。</li>
 <li>右上の<strong>ランプが緑</strong>（接続OK）なら、準備完了です。赤いときは、右上のメニュー（≡）→「<strong>接続・アカウント</strong>」で API キーを貼り付けて、「<strong>保存して接続を確認</strong>」を押します。</li>
 </ol>
+<p><img class="screen" src="../images/screens/connection.png" alt="接続・アカウントの画面"></p>
+<p><em>図: 右上のメニュー（≡）→「接続・アカウント」。① <strong>API キー</strong>を貼り付けます（● で隠れます）。② 保存先（空欄のままでかまいません）。いちばん下の青い「<strong>保存して接続を確認</strong>」を押します。</em></p>
 <ul>
 <li>管理者権限は要りません。</li>
 <li>動画エンジンを先に入れておくと、場所を自動で見つけて設定します。</li>
@@ -146,6 +149,8 @@
 <p>パネルが開けない・保存先が出る・版を比べたいときは、<a href="install-other-pc.html">install-other-pc.md</a> の「困ったとき」「開けないときの確認」「版が違うときの確認のしかた」を見てください。</p>
 </blockquote>
 <h3 id="画面の構成タブとメニュー">画面の構成（タブとメニュー）</h3>
+<p><img class="screen" src="../images/screens/tab-help.png" alt="はじめにタブ"></p>
+<p><em>図: 「はじめに」タブ（本のアイコン）。最初に開くと、4 ステップが出ます。</em></p>
 <div class="table-scroll"><table>
 <thead>
 <tr>
@@ -170,6 +175,8 @@
 </table></div>
 <p><strong>別のタブを並べて見たいとき</strong>（たとえば、Guide を見ながら Chat に質問する）: タブを切り替えると、もう一方は隠れます。メニュー（≡）の「<strong>このパネルを別ウィンドウで開く</strong>」で、同じパネルをもう1つ、別のウィンドウに出せます。Houdini のペインを分けて（ペインのメニューの <strong>Split left/right</strong> または <strong>Split top/bottom</strong>）、分けた側のタブバーの、新しいタブのアイコンから、もう一度「RAGReel Tutorial」を出す方法でも、Houdini のメニューの <strong>Windows → New floating panel</strong> で浮かぶウィンドウを作って、そこに開く方法でも、同じことができます（Houdini 公式ドキュメント「Panes」の記載どおり）。それぞれのパネルは別々に動き、接続先・キー・保存先は同じ設定ファイルを使います（片方で変えた設定は、もう片方を開き直すと反映されます）。<strong>1 つのパネルの中で、2 つのタブを並べて表示する機能は、まだありません</strong>（案: 左右 2 分割の表示。大きな変更になるため、見送っています）。</p>
 <h3 id="reference-タブノードの説明">Reference タブ（ノードの説明）</h3>
+<p><img class="screen" src="../images/screens/tab-reference.png" alt="Reference タブ"></p>
+<p><em>図: Reference タブ。名前で探し、適用前後の画像と説明を見ます。「画像・動きがあるものだけ」で絞れます。</em></p>
 <p>ノード・VEX の関数の「<strong>何をするか・使いどころ・例</strong>」を、適用前後の画像と、値を動かす動き（GIF）つきで見ます。説明は、運営が、公式ドキュメントを材料に作って、<strong>実機の Houdini 22 で点検</strong>してから置いたものです（参加者の端末は読むだけ）。</p>
 <ul>
 <li>種類（ノード・VEX）と検索で探します。Guide の手順の「ノードの説明」からも、ここへ飛べます。</li>
@@ -184,6 +191,8 @@
 <li>Houdini の標準のパラメータ画面（ネットワークビューで P を押すと出る窓）の中には、出せません。</li>
 </ul>
 <h3 id="chat-の答え方">Chat の答え方</h3>
+<p><img class="screen" src="../images/screens/tab-chat.png" alt="Chat タブ"></p>
+<p><em>図: Chat タブ。質問の例を押すか、自分の言葉で聞きます。説明の深さ・答え方は「回答の設定」にあります。</em></p>
 <p>Chat タブの「<strong>答え方</strong>」で、資料に無い質問への答え方を選べます（設定は保存されます）。</p>
 <div class="table-scroll"><table>
 <thead>
@@ -210,17 +219,26 @@
 <li>回答に<strong>ノードの名前</strong>（Pyro Solver・Attribute Wrangle など）が出てくると、回答の下に「<strong>公式ドキュメント:</strong> …」として、SideFX の公式ドキュメントのページへのリンクが出ます。公式のノード一覧に載っているページだけをリンクにします。「〇〇 ノード」と書かれていても、一覧に無い名前は、ページを推測せず、「公式サイトで検索」のリンクにします。リンク先は、公式の<strong>最新版</strong>のページです（版による違いは、ページ上部のバージョン切り替えで見てください）。</li>
 </ul>
 <h2 id="4-はじめての1本">4. はじめての1本</h2>
+<p>画面は、上から順に、作る流れのとおりに並んでいます: <strong>作りたいもの → 元にする形 → レベル → くわしい設定 → いまの状況 → できたもの</strong>。</p>
+<p><img class="screen" src="../images/screens/tutorial-input.png" alt="Tutorial タブの入力"></p>
+<p><em>図: Tutorial タブ。① <strong>作りたいもの</strong>を入れ、右の「生成」を押す　② <strong>元にする形</strong>　③ <strong>レベル</strong>　④ <strong>くわしい設定</strong>（折りたたみ）。</em></p>
 <ol>
 <li>パネルの <strong>Tutorial</strong> タブを開きます。</li>
-<li><strong>トピック</strong>に、作りたいものを 1 行で書きます（例: <code>岩を地面に散らす</code>）。</li>
-<li><strong>元にする形</strong>を選びます。迷ったら「<strong>おまかせ</strong>」（トピックと生成条件から、AI が決めます）。Houdini 付属の形（Rubber Toy・Pig Head など）で練習したいときは「<strong>テストジオメトリ</strong>」、自分のモデルを使うときは「<strong>指定したモデル</strong>」（ファイルを選びます）。</li>
-<li><strong>レベル</strong>は <code>basic</code> を選びます（初めての方向け。次の節を参照）。</li>
+<li><strong>作りたいもの</strong>に、1 行で書きます（例: <code>岩を地面に散らす</code>）。</li>
+<li><strong>元にする形</strong>を選びます。迷ったら「<strong>おまかせ</strong>」（作りたいものと条件から、AI が決めます）。Houdini 付属の形（Rubber Toy・Pig Head など）で練習したいときは「<strong>テストジオメトリ</strong>」、手持ちのモデルを使うときは「<strong>自分のモデル</strong>」（ファイルを選びます。名前・大きさ・場所が出ます）。</li>
+<li><strong>レベル</strong>は「<strong>基本</strong>」を選びます（初めての方向け。次の節を参照）。</li>
 <li><strong>生成</strong>を押します。<strong>数分かかります</strong>（目安: 2〜5分）。Houdini のシーンに <code>ai_tutorial_日付_時刻</code> というノードが作られ、AI がその中で作業します（あなたのシーンの他の部分には触りません）。</li>
 <li>最後まで作れたものは、<strong>自動で保存</strong>されます（<code>ドキュメント\RAGReelTutorial\localRAG\tutorials\</code>）。<strong>Guide</strong> タブで、手順を 1 つずつ確かめられます。</li>
-<li>動画エンジン（RAGReel）を入れていれば、続けて<strong>動画の生成</strong>が始まり、できたら <strong>Movie</strong> タブに出ます。</li>
+<li>動画エンジン（RAGReel）を入れていれば、続けて<strong>動画の生成</strong>が始まります。できると、「いまの状況」の下に<strong>「できたもの」</strong>が出て、「<strong>動画を見る</strong>」で再生できます（パネルで止まるときは「別のプレーヤーで開く」）。</li>
 </ol>
-<p><strong>直したいところがあるとき</strong>: 「<strong>追加指示（この結果に足して、続きを作る）</strong>」を開き、「光を青にして、粒を倍にする」のように書いて「<strong>追加指示で作り直す</strong>」を押します。前の結果（題・概要・手順の見出し）を土台に、もう一度作ります。時間と費用が、1 回分かかります。</p>
-<p><strong>途中で止まったとき</strong>: 「途中経過」と出たものは保存しません。トピックを具体的にする（例:「〇〇を散布する」）と、最後まで作れることが多いです。<strong>利用の上限</strong>で止まったときは、次の「トークンの追加申請」を見てください。</p>
+<p><img class="screen" src="../images/screens/tutorial-details.png" alt="くわしい設定を開いた画面"></p>
+<p><em>図: 「くわしい設定」を開いたところ。① <strong>守ってほしい条件</strong>　② <strong>参考画像</strong>　③ <strong>速く作る</strong>　④ <strong>3 本続けて作る</strong>。決めたものは、折りたたんだままでも、見出しに出ます。</em></p>
+<p><img class="screen" src="../images/screens/tutorial-model.png" alt="自分のモデルを選んだ画面"></p>
+<p><em>図: 「自分のモデル」を選ぶと、ファイルを選ぶ画面が開き、選んだモデルの名前・形式・大きさ・場所が出ます。① 「自分のモデル」　② 選んだモデル（「モデルを選ぶ…」で変更、「外す」で取り消し）。</em></p>
+<p><img class="screen" src="../images/screens/tutorial-result.png" alt="できあがった画面"></p>
+<p><em>図: できあがると、「できたもの」が出ます。① いまの状況（保存した名前）　② <strong>動画を見る</strong>　③ <strong>直したいところを伝える</strong>（追加指示）　④ 役に立ったかの評価（任意）。</em></p>
+<p><strong>直したいところがあるとき</strong>: 「できたもの」の「<strong>直したいところを伝える（追加指示）</strong>」を開き、「光を青にして、粒を倍にする」のように書いて「<strong>追加指示で作り直す</strong>」を押します。前の結果（題・概要・手順の見出し）を土台に、もう一度作ります。時間と費用が、1 回分かかります。</p>
+<p><strong>途中で止まったとき</strong>: 「途中で止まりました」と出たものは保存しません。作りたいものを具体的にする（例:「〇〇を散布する」）と、最後まで作れることが多いです。<strong>使える量</strong>が切れて止まったときは、「費用と上限」の申請を見てください。</p>
 <h2 id="5-画面の説明tutorial-タブ">5. 画面の説明（Tutorial タブ）</h2>
 <div class="table-scroll"><table>
 <thead>
@@ -231,44 +249,48 @@
 </thead>
 <tbody>
 <tr>
-<td>トピック</td>
-<td>作りたいもの、学びたいことを、1行で。</td>
-</tr>
-<tr>
-<td>生成条件</td>
-<td>守ってほしい条件（例: <code>Pyroを使うこと</code>、<code>ノードは5個以内</code>）。最優先で守られます。</td>
+<td>作りたいもの</td>
+<td>作りたいもの、学びたいことを、1行で。右の「生成」で始まります（Enter でも）。</td>
 </tr>
 <tr>
 <td>元にする形</td>
-<td><strong>テストジオメトリ</strong>（Houdini 付属の形から選ぶ）／<strong>おまかせ</strong>（トピック・条件から AI が決める）／<strong>指定したモデル</strong>（選んだファイルを読み込む）</td>
+<td><strong>テストジオメトリ</strong>（Houdini 付属の形から選ぶ）／<strong>おまかせ</strong>（AI が決める）／<strong>自分のモデル</strong>（選んだファイルを読み込む。ファイルの中身は送られませんが、<strong>ファイル名と場所は、AI への指示に含まれます</strong>）</td>
 </tr>
 <tr>
 <td>レベル</td>
-<td><code>basic</code> / <code>applied</code> / <code>advanced</code>。<strong>学習の道すじ</strong>（レッスン1→2→3）です（下の表）。<strong>説明の言葉の難しさと深さ、解説動画のナレーションも段階に合わせて変わります</strong>（basic: 基本操作は分かる人向けに仕組みまで／applied: 設計の理由と代わりの方法まで／advanced: 比較・数値・壊れる条件まで）。</td>
+<td><strong>基本</strong> / <strong>実務</strong> / <strong>設計</strong>（内部の名前は basic / applied / advanced）。<strong>学習の道すじ</strong>（レッスン 1→2→3）です（下の表）。説明の言葉の難しさと深さ、解説動画のナレーションも段階に合わせて変わります。</td>
 </tr>
 <tr>
-<td>3段階連続生成</td>
-<td>チェックすると、basic → applied → advanced を続けて作り、自動保存します（<strong>費用は約3倍</strong>です）。</td>
+<td>くわしい設定（折りたたみ）</td>
+<td>開かなくても、決めたもの（条件あり・参考画像・速く作る・3 本続けて）が見出しに出ます。</td>
 </tr>
 <tr>
-<td>詳細設定 → 参考画像</td>
+<td>└ 守ってほしい条件</td>
+<td>例: <code>Pyroを使うこと</code>、<code>ノードは5個以内</code>。作りたいものより優先して守られます。</td>
+</tr>
+<tr>
+<td>└ 参考画像</td>
 <td>完成イメージの画像（最大 4 枚。選んだ画像は縮小して並びます）。AI が、見た目の特徴を読み取って、近づけます。画像は AI に送られます。</td>
 </tr>
 <tr>
-<td>詳細設定 → 対象モデル</td>
-<td>FBX などのモデルを指定します（名前・形式・大きさ・場所が出ます）。<strong>ファイルの中身は送られません</strong>（AI は Houdini の中で読み込みます）が、<strong>ファイル名と場所（パス）は、AI への指示に含まれます。</strong></td>
+<td>└ 作り方</td>
+<td><strong>速く作る</strong>（説明は短め）／<strong>基本 → 実務 → 設計の 3 本を続けて作る</strong>（自動保存。<strong>時間と費用は約 3 倍</strong>）</td>
 </tr>
 <tr>
-<td>生成</td>
-<td>開始します。最後まで作れたものは、自動で保存されます。</td>
+<td>いまの状況</td>
+<td>いま何をしているか、動画の進み。生成中は、Houdini の画面を触らないでください。</td>
 </tr>
 <tr>
-<td>トークンの追加を申請</td>
-<td>利用の上限で止まったときだけ出ます（次の「費用と上限」）。</td>
+<td>できたもの</td>
+<td>動画・追加指示・評価。<strong>使えるようになってから</strong>出ます。</td>
 </tr>
 <tr>
-<td>サンドボックス削除</td>
-<td>生成のために作られた <code>ai_tutorial_…</code> ノードを消します。</td>
+<td>使える量</td>
+<td>「あと約 N 回分」。使い切ると、「使える量の追加を申請」が出ます（次の「費用と上限」）。</td>
+</tr>
+<tr>
+<td>後片付け</td>
+<td>作業用のシーン（<code>ai_tutorial_…</code>）や、続けて作った 3 本を消すときだけ出ます。</td>
 </tr>
 </tbody>
 </table></div>
@@ -283,17 +305,17 @@
 </thead>
 <tbody>
 <tr>
-<td>basic</td>
+<td>基本（basic）</td>
 <td>1: 動かして理解する</td>
 <td>基本操作が分かる人が、パラメータを動かして仕組みを理解し、見た目をコントロールする技を足す</td>
 </tr>
 <tr>
-<td>applied</td>
+<td>実務（applied）</td>
 <td>2: 実務で使える形にする</td>
 <td>再利用（パラメータの整理・バリエーション）、ゲームエンジンへ渡すときの注意点、なぜその構成かの理由</td>
 </tr>
 <tr>
-<td>advanced</td>
+<td>設計（advanced）</td>
 <td>3: 設計を判断する</td>
 <td>別の構成との比較、規模を上げたときの挙動、壊れる条件、パイプラインへの載せ方を、数値で示す</td>
 </tr>
@@ -309,6 +331,8 @@
 <li><strong>打ち切り:</strong> 「この生成は途中で打ち切られました」と出たときは、未完成です（反復の上限・費用の上限・予算の不足など）。</li>
 </ul>
 <h3 id="guide-タブ手順を1つずつ案内する">Guide タブ（手順を1つずつ案内する）</h3>
+<p><img class="screen" src="../images/screens/tab-guide.png" alt="Guide タブ"></p>
+<p><em>図: Guide タブ。手順を 1 つずつ読み、「この手順を案内」で Houdini の画面を動かします。</em></p>
 <p>保存したチュートリアルを、<strong>手順ごとに示します</strong>。Houdini の画面の部品は消さず、必要な場所を示すだけです。</p>
 <div class="table-scroll"><table>
 <thead>
@@ -343,6 +367,8 @@
 <p>案内データは、保存したときに作られます（<code>&lt;名前&gt;_guide.json</code>）。この機能の追加前に保存したものは、操作文から読み取れる範囲で案内します。</p>
 </blockquote>
 <h2 id="7-解説動画">7. 解説動画</h2>
+<p><img class="screen" src="../images/screens/tab-movie.png" alt="Movie タブ"></p>
+<p><em>図: Movie タブ。動画を選んで「▶ 再生」（ダブルクリックでも）。</em></p>
 <p><a href="../images/05-video-flow.svg"><img alt="動画ができるまで（RAGReel）" src="../images/05-video-flow.svg" /></a></p>
 <p><em>図: 動画ができるまで（RAGReel）。手順書から、音声つきの WebM を作り、ダッシュボードに載せる。</em></p>
 <p>保存すると、自動で動画が作られます。<strong>プログレスバー</strong>に、全体の進み具合が出ます。</p>
@@ -398,6 +424,8 @@
 <li>台本の文章は、AI が書いたものです。保存フォルダの <code>&lt;名前&gt;_video_script.json</code> を直して、再生成することもできます。</li>
 </ul>
 <h2 id="8-履歴と評価ご協力のお願い">8. 履歴と評価（ご協力のお願い）</h2>
+<p><img class="screen" src="../images/screens/history.png" alt="History の画面"></p>
+<p><em>図: メニュー（≡）→「保存したチュートリアル（History）」。上から、探す → 一覧 → 選んだものの動画・ノードの図・評価。</em></p>
 <p>メニュー（≡）→「<strong>保存したチュートリアル（History）</strong>」に、過去の生成物が並びます。選ぶと、ノードグラフが見られます。</p>
 <p><strong>評価をお願いします。</strong> 各生成物に、👍／👎 と、理由のタグ、一言メモを付けられます。</p>
 <ul>
@@ -413,7 +441,7 @@
 <h2 id="9-費用と上限">9. 費用と上限</h2>
 <ul>
 <li>1回の生成（チュートリアル＋動画）に、AI の利用料がかかります。<strong>ご負担は、ありません。</strong> 運営が、1人ごとに<strong>利用の上限（予算）</strong>を設定しています。目安は、<strong>10回分前後</strong>です。</li>
-<li>上限に達すると、「利用の上限に達しました」と出て、それ以上は生成できません。Tutorial タブに出る「<strong>トークンの追加を申請</strong>」ボタン（右上のメニュー（≡）の「トークンの追加を申請」でも可）で、運営に追加を申請できます。理由は任意です。<strong>運営が承認すると、使える量が戻ります</strong>（もう一度送ると、申請を書き換えます）。</li>
+<li>上限に達すると、「利用の上限に達しました」と出て、それ以上は生成できません。Tutorial タブに出る「<strong>使える量の追加を申請</strong>」ボタン（右上のメニュー（≡）の「トークンの追加を申請」でも可）で、運営に追加を申請できます。理由は任意です。<strong>運営が承認すると、使える量が戻ります</strong>（もう一度送ると、申請を書き換えます）。</li>
 <li>1 回の生成が長引いて費用がかさみそうなとき（約 1 ドル）は、AI に「新しい要素を足さず、仕上げに入る」よう促します。</li>
 <li>音声は、1日の文字数に上限があります（動画10本前後で足ります）。上限に達すると、その日は別の音声に切り替わります。</li>
 <li>「3段階連続生成」は、1回で3本分を使います。</li>

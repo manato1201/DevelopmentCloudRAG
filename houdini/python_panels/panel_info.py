@@ -160,10 +160,10 @@ def has_guess(answer: str | None) -> bool:
 
 
 EXPLAIN_CHOICES = [
-    ("auto", "おまかせ（成長）"),
-    ("basic", "basic（やさしく）"),
-    ("applied", "applied（仕組みまで）"),
-    ("advanced", "advanced（専門的に）"),
+    ("auto", "おまかせ（使うほど深く）"),
+    ("basic", "やさしく（basic）"),
+    ("applied", "仕組みまで（applied）"),
+    ("advanced", "専門的に（advanced）"),
 ]
 
 

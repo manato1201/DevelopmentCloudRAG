@@ -721,15 +721,16 @@ class RAGChatbotPanel(QWidget):
 <li><b>API キーを入れる（最初の 1 回だけ）</b> — 右上のメニュー（≡）→ <code>接続・アカウント</code> を開き、
 管理者から受け取った <b>API キー</b>を貼り付けて「保存して接続を確認」を押します。
 接続先の URL は、最初から入っています（入れるのは API キーだけです）。右上のランプが緑（接続OK）になれば準備完了です。</li>
-<li><b>Tutorial タブで作る</b> — <b>トピック</b>を 1 行で入れます（例:「岩を地形に散布する」）。
-<b>元にする形</b>（テストジオメトリ／おまかせ／指定したモデル）と<b>レベル</b>（はじめは basic）を選び、「生成」を押します。
+<li><b>Tutorial タブで作る</b> — <b>作りたいもの</b>を 1 行で入れます（例:「岩を地形に散布する」）。
+<b>元にする形</b>（テストジオメトリ／おまかせ／自分のモデル）と<b>レベル</b>（はじめは「基本」）を選び、「生成」を押します。
+守ってほしい条件や参考画像は、「くわしい設定」に入れます（任意）。
 数分かかります（AI は <code>ai_tutorial_…</code> という専用のノードの中で作業し、あなたのシーンには触りません）。</li>
 <li><b>できたものを見る</b> — 最後まで作れたものは、自動で保存され、<b>Guide</b> タブで手順を 1 つずつ確かめられます。
 動画エンジン（RAGReel）を入れていれば、続けて動画が作られ、<b>Movie</b> タブに出ます。</li>
 <li><b>分からないときは聞く</b> — <b>Chat</b> タブで質問します（例:「Scatter の Force Total Count とは？」）。
 ノードの名前が出てきたら、<b>Reference</b> タブで説明と例を見られます。</li>
 </ol>
-<p><b>トークンが足りなくなったら</b> — 生成が「利用の上限」で止まると、Tutorial タブに「トークンの追加を申請」ボタンが出ます。
+<p><b>トークンが足りなくなったら</b> — 生成が「利用の上限」で止まると、Tutorial タブに「使える量の追加を申請」ボタンが出ます。
 押すと管理者に届き、承認されると使える量が戻ります（右上のメニュー（≡）からも申請できます）。</p>
 
 <h2>各タブの役割</h2>
@@ -741,7 +742,7 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
 <li><b>Guide</b> — 保存したチュートリアル（生成した直後のものも）を、手順ごとに案内するタブ。
 「この手順を案内」で、操作するノードを選び、見るタブを前面に出します。値を変える手順では、パラメータ画面の項目の位置に合わせます。</li>
 <li><b>Tutorial</b> — トピックを入力してチュートリアルを自動生成するタブ。最後まで作れたものは自動で保存されます。
-「詳細設定」で、参考画像（完成イメージ）と対象モデル（FBX など）を渡せます。</li>
+「くわしい設定」で、守ってほしい条件・参考画像（完成イメージ）・作り方（速く作る／3 本続けて）を選べます。</li>
 <li><b>Movie</b> — 生成した動画の一覧。「ダッシュボードへアップロード」で、
 ダッシュボードの動画ページ（ギャラリー）に載せられます。</li>
 </ul>
@@ -813,16 +814,22 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
 
         # 画面添付チェックボックス（VLM入力）。Cloudflare のみ対応。次の送信1回だけ有効な
         # ワンショット仕様にしている（毎回同じ画面を送り続けてしまう事故を防ぐため）。
-        self._attach_viewport_checkbox = QCheckBox("画面を添付")
+        # 2026-12-02: 送信ボタンの横へ移した（質問と一緒に送るものなので）。
+        self._attach_viewport_checkbox = QCheckBox("Houdini の画面も送る")
         self._attach_viewport_checkbox.setToolTip(
-            "現在のHoudiniビューポートをキャプチャして次のメッセージに添付します"
+            "現在のHoudiniビューポートをキャプチャして、次のメッセージに添付します（画面を見て答えてほしいときに）。"
             "（Cloudflareモードのみ対応。送信すると自動でオフに戻ります）"
         )
         self._attach_viewport_checkbox.setEnabled(self._cfg["mode"] == "cloudflare")
-        mode_row.addWidget(self._attach_viewport_checkbox)
+
+        # 回答の設定（説明の深さ・答え方）は、ふだんは触らないので、折りたたむ（2026-12-02）。見出しに、いまの設定を出す。
+        settings = QWidget()
+        settings_layout = QVBoxLayout(settings)
+        settings_layout.setContentsMargins(_px(14), _px(2), 0, _px(4))
+        settings_layout.setSpacing(_px(4))
 
         # 説明レベル（Cloudflare のみ）。おまかせ＝これまでの質問（使った専門用語）から、だんだん高度になる。
-        mode_row.addWidget(caption("説明:"))
+        settings_layout.addWidget(caption("説明の深さ"))
         self._explain_combo = QComboBox()
         for value, label in _EXPLAIN_CHOICES:
             self._explain_combo.addItem(label, value)
@@ -835,10 +842,10 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
         )
         self._explain_combo.setEnabled(self._cfg["mode"] == "cloudflare")
         self._explain_combo.currentIndexChanged.connect(self._on_explain_changed)
-        mode_row.addWidget(self._explain_combo)
+        settings_layout.addWidget(self._explain_combo)
 
         # 答え方。資料に無い質問（「ミズクラゲを作るのに必要そうなノードは？」など）に、推測でも答えるか。
-        mode_row.addWidget(caption("答え方:"))
+        settings_layout.addWidget(caption("答え方"))
         self._answer_combo = QComboBox()
         for value, label in _ANSWER_MODE_CHOICES:
             self._answer_combo.addItem(label, value)
@@ -849,9 +856,17 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
             "資料だけ（正確）: 資料に書かれていることだけで答えます。無いときは「わかりません」になります。"
         )
         self._answer_combo.currentIndexChanged.connect(self._on_answer_mode_changed)
-        mode_row.addWidget(self._answer_combo)
+        settings_layout.addWidget(self._answer_combo)
+        settings_layout.addWidget(caption("「（推測）」と付いた部分は、見立てです。Reference や公式ドキュメントで確かめてください"))
+        self._chat_settings_box = _CollapsibleBox(
+            "回答の設定", settings, collapsed=True, state_key="chat_settings", left_align=True
+        )
+        for combo in (self._explain_combo, self._answer_combo):
+            combo.currentIndexChanged.connect(lambda *_a: self._refresh_chat_settings_title())
+        self._refresh_chat_settings_title()
         mode_row.addStretch()
         layout.addLayout(mode_row)
+        layout.addWidget(self._chat_settings_box)
 
         # メッセージエリア（スクロール）。0にはならない最低限の高さを明示しておく
         # （2026-08-27: スプリッター案は「今度は逆に上（メッセージ欄）が消える」
@@ -868,6 +883,20 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
         self._chat_layout.addStretch()  # バブルを下から積み上げるためのスペーサー
         self._chat_scroll.setWidget(self._chat_inner)
         layout.addWidget(self._chat_scroll, stretch=1)
+        # 会話が空のときの案内（バブルが付くと消える。見つけやすいように、スクロール領域の上に重ねる）
+        self._chat_empty = QLabel(
+            "<div style='text-align:center'><b>Houdini のことを、何でも聞いてください</b><br>"
+            "<span style='color:#94a3b8'>ノードの使い方・エラーの意味・次に何をすればよいか、など。<br>"
+            "下の「質問の例」を押すか、自分の言葉で入力してください。</span></div>",
+            self._chat_scroll.viewport(),
+        )
+        self._chat_empty.setWordWrap(True)
+        self._chat_empty.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        self._chat_empty.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._chat_empty_timer = QTimer(self)
+        self._chat_empty_timer.setInterval(400)
+        self._chat_empty_timer.timeout.connect(self._sync_chat_empty)
+        self._chat_empty_timer.start()
 
         # 質問の例（押すと、そのまま送る）。「何がわからないのかがわからない」ときの入り口（2026-11-25、実証実験の A3）。
         # いま見ている Guide の手順・選んでいるノード・エラーから作る（question_hints.py。AI は使わない）
@@ -888,6 +917,7 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
 
         # 主な操作は「送信」（主ボタン）。「クリア」は副。送るキーの案内は、補足の文字で左に置く
         btn_row = QHBoxLayout()
+        btn_row.addWidget(self._attach_viewport_checkbox)
         btn_row.addWidget(caption("Ctrl+Enter で送信"))
         # 質問の文字数の輪(400 字から出る。800 字 = 続けて質問したとき前の質問が文脈に残る長さ。入力は止めない。panel_motion.py)
         self._q_limit = _LetterLimitRing()
@@ -912,6 +942,23 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
         # ループでもう一度サイズ再計算を強制することで、確定後の実サイズに追随させる。
         QTimer.singleShot(0, self._nudge_relayout)
         return w
+
+    def _refresh_chat_settings_title(self) -> None:
+        """折りたたんだままでも、いまの設定が分かるように、見出しに出す。"""
+        box = getattr(self, "_chat_settings_box", None)
+        if box is not None:
+            box.set_title(f"回答の設定 — 説明: {self._explain_combo.currentText().split('（')[0]} / 答え方: {self._answer_combo.currentText().split('（')[0]}")
+
+    def _sync_chat_empty(self) -> None:
+        """会話がまだ無いときだけ、真ん中に案内を出す（何を聞けばよいか分からない人の入り口）。"""
+        label = getattr(self, "_chat_empty", None)
+        if label is None:
+            return
+        empty = self._chat_layout.count() <= 1
+        label.setVisible(empty)
+        if empty:
+            view = self._chat_scroll.viewport()
+            label.setGeometry(_px(16), max(0, view.height() // 3 - _px(40)), max(0, view.width() - _px(32)), _px(110))
 
     def _nudge_relayout(self) -> None:
         """Chatタブのレイアウトを、ウィジェットが実際の最終サイズを得た後に再計算させる。"""
@@ -982,6 +1029,7 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
             # on_open_video: 「▶ 動画を再生」ボタンから「動画」タブへ切り替えるコールバック
             # （2026-09-12追加、_on_open_video参照）。
             self._history_panel = _TutorialHistoryPanel(lambda: self._cfg, on_open_video=self._on_open_video)
+            self._history_panel.set_developer_view(self._is_setup())  # 評価の集計・教訓は設定者だけ
             return self._history_panel
         return self._missing_module_widget("tutorial_view.py")
 
@@ -1067,53 +1115,50 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
 
     def _build_connection_tab(self) -> QWidget:
         """
-        「接続・アカウント」の画面（メニュー（≡）。全員）: あなたの情報 / Worker URL / APIキー / 検索するナレッジ / 保存先フォルダ / 動画・ギャラリー。
+        「接続・アカウント」の画面（メニュー（≡）。全員）。2026-12-02 に、入れるもの・ふだん触るものを上に、そうでないものを折りたたみに組み直した:
+          上: 接続（API キー・接続先は折りたたみ）→ 保存先
+          折りたたみ: あなたの情報と習熟度 / チャットの検索範囲 / 動画の設定
+          下: 実証実験への参加 → 「保存して接続を確認」
         一般ユーザーが触る設定は、ここまで（チュートリアルのモデル・ローカルRAGは「設定」の画面＝設定者だけ）。
         """
         w = QWidget()
         layout = QVBoxLayout(w)
-        layout.setSpacing(8)
+        layout.setSpacing(_px(10))
 
-        layout.addWidget(QLabel("あなたの情報"))
-        self._conn_user_info = QLabel("")
-        self._conn_user_info.setWordWrap(True)
-        self._conn_user_info.setStyleSheet("color:#cbd5e1;background:#1e293b;border-radius:6px;padding:6px 10px;")
-        layout.addWidget(self._conn_user_info)
+        def heading(text: str) -> QLabel:
+            label = QLabel(text)
+            label.setStyleSheet(_type_qss("heading", "#e2e8f0"))
+            return label
 
-        layout.addWidget(QLabel("習熟度（チャットの説明レベル「おまかせ」）"))
-        self._conn_growth = QLabel("")
-        self._conn_growth.setWordWrap(True)
-        self._conn_growth.setStyleSheet("color:#cbd5e1;background:#1e293b;border-radius:6px;padding:6px 10px;")
-        layout.addWidget(self._conn_growth)
-        reset_growth_btn = QPushButton("習熟度の記録を消す")
-        reset_growth_btn.setToolTip("質問に使った専門用語の記録（質問の文章は保存していません）を、すべて消します。説明は basic から始まります。")
-        reset_growth_btn.clicked.connect(self._on_reset_growth)
-        layout.addWidget(reset_growth_btn)
+        def caption(text: str) -> QLabel:
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setStyleSheet(_type_qss("caption", "#94a3b8"))
+            return label
 
-        # 2026-12-01: 利用者が入れるのは API キーだけ。接続先の URL は既定で入っているので、折りたたみの中に置く
-        layout.addWidget(QLabel("APIキー（管理者から受け取ったもの。これを貼り付けて「保存して接続を確認」を押せば使えます）:"))
+        # ── 接続: 利用者が入れるのは API キーだけ（2026-12-01）。接続先の URL は既定で入っているので、折りたたみの中に置く ──
+        layout.addWidget(heading("接続"))
+        layout.addWidget(caption("管理者から受け取った API キーを貼り付けて、いちばん下の「保存して接続を確認」を押せば使えます。右上のランプが緑になれば準備完了です。"))
         self._cf_api_key_edit = QLineEdit(self._cfg.get("cf_api_key", ""))
+        self._cf_api_key_edit.setMinimumHeight(_px(30))
         self._cf_api_key_edit.setPlaceholderText("ここに API キーを貼り付け（Ctrl+V）")
         self._cf_api_key_edit.setEchoMode(QLineEdit.Password)  # 入力文字を ● で隠す
         layout.addWidget(self._cf_api_key_edit)
 
         def fill_endpoint(box: QVBoxLayout) -> None:
-            box.addWidget(QLabel("接続先の URL（ふつうは変えません。空にすると、運営の接続先に戻ります）:"))
+            box.addWidget(caption("接続先の URL（ふつうは変えません。空にすると、運営の接続先に戻ります）"))
             self._cf_url_edit = QLineEdit(self._cfg.get("cf_url", "") or _DEFAULT_CF_URL)
             self._cf_url_edit.setPlaceholderText(_DEFAULT_CF_URL)
             box.addWidget(self._cf_url_edit)
 
         layout.addWidget(self._group_box("接続先（ふつうは変えません）", "conn.endpoint", True, fill_endpoint))
 
-        layout.addWidget(QLabel("チャットで検索するナレッジ（カンマ区切り。空欄=権限のある全ナレッジ）:"))
-        self._cf_ns_edit = QLineEdit(self._cfg.get("cf_namespaces", ""))
-        self._cf_ns_edit.setPlaceholderText("例: houdini22, shared:houdini22")
-        layout.addWidget(self._cf_ns_edit)
-
-        # 保存先フォルダ（local_bridge_dir）。一般の利用者にも見える場所に置く（以前は設定者だけの「設定」タブにあり、
-        # 未設定のとき、参加者には直せなかった）。空欄なら、ドキュメント内の RAGReelTutorial フォルダを自動で使う。
-        layout.addWidget(QLabel("保存先フォルダ（チュートリアル・動画・記録の置き場所。空欄=自動）:"))
+        # ── 保存先フォルダ（local_bridge_dir）。一般の利用者にも見える場所に置く（以前は設定者だけの「設定」タブにあり、
+        # 未設定のとき、参加者には直せなかった）。空欄なら、ドキュメント内の RAGReelTutorial フォルダを自動で使う ──
+        layout.addWidget(heading("保存先"))
+        layout.addWidget(caption("チュートリアル・動画・記録の置き場所です。空欄なら、ドキュメントの RAGReelTutorial フォルダを使います。"))
         self._bridge_dir_edit = QLineEdit(self._cfg.get("local_bridge_dir", ""))
+        self._bridge_dir_edit.setMinimumHeight(_px(30))
         self._bridge_dir_edit.setPlaceholderText(str(_paths.default_data_dir()))
         self._bridge_dir_edit.setToolTip(
             "空欄のときは、ドキュメント内の RAGReelTutorial フォルダを使います。\n"
@@ -1126,41 +1171,65 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
         dir_row.addWidget(open_dir_btn)
         dir_row.addStretch()
         layout.addLayout(dir_row)
-        self._data_dir_note = QLabel("")
-        self._data_dir_note.setWordWrap(True)
-        self._data_dir_note.setStyleSheet("color:#94a3b8;font-size:11px;")
+        self._data_dir_note = caption("")
         layout.addWidget(self._data_dir_note)
         self._refresh_data_dir_note()
 
-        # 動画・ギャラリー: テスター（一般ユーザー）が、運営から受け取った URL とトークンを自分で入れるので、「接続・アカウント」に置く。
+        # ── 折りたたみ: あなたの情報と習熟度 ──
+        def fill_account(box: QVBoxLayout) -> None:
+            self._conn_user_info = QLabel("")
+            self._conn_user_info.setWordWrap(True)
+            self._conn_user_info.setStyleSheet("color:#cbd5e1;background:#1e293b;border-radius:6px;padding:6px 10px;")
+            box.addWidget(self._conn_user_info)
+            box.addWidget(caption("習熟度（Chat の説明の深さが「おまかせ」のとき、質問に使った専門用語から、だんだん深い説明になります）"))
+            self._conn_growth = QLabel("")
+            self._conn_growth.setWordWrap(True)
+            self._conn_growth.setStyleSheet("color:#cbd5e1;background:#1e293b;border-radius:6px;padding:6px 10px;")
+            box.addWidget(self._conn_growth)
+            reset_growth_btn = QPushButton("習熟度の記録を消す")
+            reset_growth_btn.setToolTip("質問に使った専門用語の記録（質問の文章は保存していません）を、すべて消します。説明は basic から始まります。")
+            reset_growth_btn.clicked.connect(self._on_reset_growth)
+            box.addWidget(reset_growth_btn, 0, Qt.AlignLeft)
+
+        layout.addWidget(self._group_box("あなたの情報と習熟度", "conn.account", True, fill_account))
+
+        # ── 折りたたみ: Chat の検索範囲 ──
+        def fill_knowledge(box: QVBoxLayout) -> None:
+            box.addWidget(caption("Chat が調べる資料の範囲（カンマ区切り）。空欄なら、権限のある資料すべてから調べます。"))
+            self._cf_ns_edit = QLineEdit(self._cfg.get("cf_namespaces", ""))
+            self._cf_ns_edit.setPlaceholderText("例: houdini22, shared:houdini22")
+            box.addWidget(self._cf_ns_edit)
+
+        layout.addWidget(self._group_box("Chat の検索範囲（ふつうは空欄）", "conn.knowledge", True, fill_knowledge))
+
+        # ── 折りたたみ: 動画の設定。動画エンジンの場所・長さ・ギャラリー（運営から URL とトークンを受け取った人だけ） ──
         def fill_video(box: QVBoxLayout) -> None:
-            box.addWidget(QLabel("Video Factory exe パス:"))
+            box.addWidget(caption("動画エンジン（RAGReel）の場所。インストーラーが見つけたときは、入っています。空だと、動画は自動では作られません。"))
             self._video_factory_exe_edit = QLineEdit(self._cfg.get("video_factory_exe_path", ""))
             self._video_factory_exe_edit.setPlaceholderText(
                 "LearningQt\\build\\engine\\video_factory_cloudrag_poc.exe（未設定なら自動起動しない）"
             )
             box.addWidget(self._video_factory_exe_edit)
-            box.addWidget(QLabel("ギャラリーURL（ダッシュボードの動画ページ）:"))
-            self._gallery_url_edit = QLineEdit(self._cfg.get("gallery_url", ""))
-            self._gallery_url_edit.setPlaceholderText("https://ragreel-gallery.xxxx.workers.dev")
-            box.addWidget(self._gallery_url_edit)
-            box.addWidget(QLabel("アップロードトークン:"))
-            self._gallery_token_edit = QLineEdit(self._cfg.get("gallery_token", ""))
-            self._gallery_token_edit.setPlaceholderText("ギャラリー管理者から受け取ったトークン")
-            self._gallery_token_edit.setEchoMode(QLineEdit.Password)
-            box.addWidget(self._gallery_token_edit)
-            self._gallery_auto_checkbox = QCheckBox("動画の生成が終わったら、自動でギャラリーへアップロードする")
-            self._gallery_auto_checkbox.setChecked(bool(self._cfg.get("gallery_auto_upload", True)))
-            box.addWidget(self._gallery_auto_checkbox)
-            box.addWidget(QLabel("動画の長さ:"))
+            box.addWidget(caption("動画の長さ"))
             self._video_length_combo = QComboBox()
             self._video_length_combo.addItem("完全版（全部の手順を、1 手順ずつ解説します。長いと、作るのに 10〜20 分かかります）", "full")
             self._video_length_combo.addItem("短縮版（手順を約 22 場面にまとめます。短いですが、解説は粗くなります）", "short")
             self._video_length_combo.setCurrentIndex(max(0, self._video_length_combo.findData(str(self._cfg.get("video_length", "full") or "full"))))
             self._video_length_combo.setToolTip("手順書（Markdown）と Guide には、どちらでも、全部の手順が残ります")
             box.addWidget(self._video_length_combo)
+            box.addWidget(caption("ギャラリー（運営から URL とトークンを受け取った人だけ。入れると、Movie タブに「ギャラリーに載せる」が出ます）"))
+            self._gallery_url_edit = QLineEdit(self._cfg.get("gallery_url", ""))
+            self._gallery_url_edit.setPlaceholderText("ギャラリーの URL（https://ragreel-gallery.xxxx.workers.dev）")
+            box.addWidget(self._gallery_url_edit)
+            self._gallery_token_edit = QLineEdit(self._cfg.get("gallery_token", ""))
+            self._gallery_token_edit.setPlaceholderText("アップロードトークン（ギャラリー管理者から受け取ったもの）")
+            self._gallery_token_edit.setEchoMode(QLineEdit.Password)
+            box.addWidget(self._gallery_token_edit)
+            self._gallery_auto_checkbox = QCheckBox("動画の生成が終わったら、自動でギャラリーへアップロードする")
+            self._gallery_auto_checkbox.setChecked(bool(self._cfg.get("gallery_auto_upload", True)))
+            box.addWidget(self._gallery_auto_checkbox)
 
-        layout.addWidget(self._group_box("動画・ギャラリー", "conn.video", False, fill_video))
+        layout.addWidget(self._group_box("動画の設定（動画エンジン・長さ・ギャラリー）", "conn.video", True, fill_video))
 
         # 実証実験の参加者だけが入れる。入れると「課題」タブが出る（既定はオフ。一般ユーザーの画面は増えない）。
         self._pilot_checkbox = QCheckBox("実証実験に参加する（「課題」タブを表示します）")
@@ -1169,6 +1238,8 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
         layout.addWidget(self._pilot_checkbox)
 
         save_btn = QPushButton("保存して接続を確認")
+        save_btn.setStyleSheet(_button_qss("primary"))
+        save_btn.setMinimumHeight(_px(34))
         save_btn.clicked.connect(self._on_save_settings)
         layout.addWidget(save_btn)
         layout.addStretch()
@@ -1181,7 +1252,7 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
         inner.setContentsMargins(12, 0, 0, 6)
         inner.setSpacing(6)
         fill(inner)
-        return _CollapsibleBox(title, content, collapsed=collapsed, state_key=state_key)
+        return _CollapsibleBox(title, content, collapsed=collapsed, state_key=state_key, left_align=True)
 
     def _build_settings_tab(self) -> QWidget:
         """
@@ -1522,6 +1593,9 @@ SideFX の公式ドキュメントへのリンクが出ます。</li>
         panel = getattr(self, "_tutorial_panel", None)
         if panel is not None and hasattr(panel, "set_developer_view"):
             panel.set_developer_view(self._is_setup())  # 進行ログは設定者だけ（A5）
+        history = getattr(self, "_history_panel", None)
+        if history is not None and hasattr(history, "set_developer_view"):
+            history.set_developer_view(self._is_setup())  # 評価の集計・教訓は設定者だけ（2026-12-02）
 
     # ── イベント ───────────────────────────────────────────────────────────────
 

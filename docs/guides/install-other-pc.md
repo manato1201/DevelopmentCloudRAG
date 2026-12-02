@@ -54,6 +54,10 @@ install.cmd -Uninstall                # 取り除く（uninstall.cmd と同じ�
 
 ## 3. 動作の確認（3分）
 
+<img class="screen" src="../images/screens/tutorial-input.png" alt="Tutorial タブ">
+
+*図: Tutorial タブ。① 作りたいものを入れて「生成」　② 元にする形　③ レベル（はじめは「基本」）。接続の確認は、右上のランプが緑かどうかで分かります。API キーの入れ方は、取扱説明書の「導入」の図を見てください。*
+
 1. パネルの右上の**ランプ**が「接続OK」になることを確認する（ならなければ、ランプをクリック → **接続・アカウント**で API キーを貼り付けて「保存して接続を確認」）。
 2. **Tutorial** タブにトピック（例: `岩を地面に散らす`）を入れ、レベル `basic` で**生成**を押す（2〜4分）。
 3. 最後まで作れると**自動で保存**される（`ドキュメント\RAGReelTutorial\localRAG\tutorials\`）。Guide タブに手順が出る。RAGReel を入れていれば、続けて動画の生成が始まる。

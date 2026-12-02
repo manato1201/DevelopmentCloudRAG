@@ -53,6 +53,7 @@
   th { background:var(--code-bg); white-space:nowrap; }
   main img { display:block; height:auto; width:min(1500px, 96vw); max-width:none; position:relative; left:50%;
     transform:translateX(-50%); margin:1.2rem 0 .4rem; border:1px solid var(--border); border-radius:12px; background:var(--panel); }
+  main img.screen { width:auto; max-width:min(520px, 100%); left:auto; transform:none; margin:1rem auto .4rem; }  /* パネルの画面写真（縦長。引き伸ばさない） */
   main a:has(> img) { display:block; }
   @media print { main img { width:100%; left:0; transform:none; } }
   .mermaid { background:var(--panel); border:1px solid var(--border); border-radius:12px;
@@ -75,7 +76,7 @@
 <header class="hero">
   <span class="badge">資料</span>
   <h1>別のPCへの導入手順（1枚）</h1>
-  <div class="meta">HTML生成: 2026-12-01（元: docs/guides/install-other-pc.md）</div>
+  <div class="meta">HTML生成: 2026-12-02（元: docs/guides/install-other-pc.md）</div>
 </header>
 <nav class="toc"><details open><summary>目次</summary><ol><li><a href="#1-用意するもの">1. 用意するもの</a></li><li><a href="#2-手順">2. 手順</a><ol><li><a href="#自己診断の読み方">自己診断の読み方</a></li><li><a href="#導入のときに選べること">導入のときに選べること</a></li></ol></li><li><a href="#3-動作の確認3分">3. 動作の確認（3分）</a><ol><li><a href="#動画の書き出しが遅いとき画質の設定">動画の書き出しが遅いとき（画質の設定）</a></li></ol></li><li><a href="#4-困ったとき">4. 困ったとき</a></li><li><a href="#5-パネルが開けないときの確認houdini-の-python-shell">5. パネルが開けないときの確認（Houdini の Python Shell）</a></li><li><a href="#6-版が違うときの確認のしかた220429-220459-220504">6. 版が違うときの確認のしかた（22.0.429 / 22.0.459 / 22.0.504）</a></li></ol></details></nav>
 <main>
@@ -183,6 +184,8 @@ install.cmd -Uninstall                # 取り除く（uninstall.cmd と同じ�
 <li>導入すると、Windows の「<strong>設定 → アプリ → インストールされているアプリ</strong>」に <strong>RAGReel Tutorial (Houdini panel)</strong> が出ます。zip を消したあとでも、そこから取り除けます。</li>
 </ul>
 <h2 id="3-動作の確認3分">3. 動作の確認（3分）</h2>
+<p><img class="screen" src="../images/screens/tutorial-input.png" alt="Tutorial タブ"></p>
+<p><em>図: Tutorial タブ。① 作りたいものを入れて「生成」　② 元にする形　③ レベル（はじめは「基本」）。接続の確認は、右上のランプが緑かどうかで分かります。API キーの入れ方は、取扱説明書の「導入」の図を見てください。</em></p>
 <ol>
 <li>パネルの右上の<strong>ランプ</strong>が「接続OK」になることを確認する（ならなければ、ランプをクリック → <strong>接続・アカウント</strong>で API キーを貼り付けて「保存して接続を確認」）。</li>
 <li><strong>Tutorial</strong> タブにトピック（例: <code>岩を地面に散らす</code>）を入れ、レベル <code>basic</code> で<strong>生成</strong>を押す（2〜4分）。</li>

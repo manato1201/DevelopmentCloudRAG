@@ -156,7 +156,7 @@ def render_step_html(guide: dict, index: int, step_override: dict | None = None,
     elif step.get("tool") == "create_node" and step.get("node"):
         node_bits.append(f"作業するネットワーク（階層）: <b>{esc(guide_mode.OWN_ROOT)}</b>（Object レベル）")
     if places["sandbox_node"]:
-        node_bits.append(f"<span style='color:#94a3b8'>生成したサンドボックスの実物（見本）: {esc(places['sandbox_node'])}</span>")
+        node_bits.append(f"<span style='color:#94a3b8'>生成した作業用シーンの実物（見本）: {esc(places['sandbox_node'])}</span>")
     node_bits.append(f"見るタブ: <b>{esc(step.get('tab_label') or '')}</b>")
     rows.append("<p>" + "<br>".join(node_bits) + "</p>")
     if step.get("tool") == "create_node" and step.get("node_type"):
@@ -671,7 +671,7 @@ class GuideWidget(QWidget):
         # 真似て、お手本と同じ名前で作ると、「自動」は自分の方を示す。お手本を見たいときは「お手本を見る」で、サンドボックスの実物へ
         self._home: dict | None = None
         self._example_btn = QPushButton("お手本を見る")
-        self._example_btn.setToolTip("この手順のノードを、生成したサンドボックスの実物（お手本）で示します。同じ名前で真似て作っていても、お手本の方へ行きます")
+        self._example_btn.setToolTip("この手順のノードを、生成した作業用シーンの実物（お手本）で示します。同じ名前で真似て作っていても、お手本の方へ行きます")
         self._example_btn.clicked.connect(lambda _checked=False: self._apply("sandbox"))
         self._mine_btn = QPushButton("自分のを見る")
         self._mine_btn.setToolTip("この手順のノードを、/obj の自分のネットワークで示します")
@@ -684,14 +684,21 @@ class GuideWidget(QWidget):
         self._ask_btn.clicked.connect(self._ask_chat)
         self._make_btn = QPushButton("Tab で出ないときは作る")
         self._make_btn.setToolTip("Tab メニューで見つからないとき、この手順の種類（内部名）と名前のノードを、いま開いている自分のネットワークに作ります。"
-                                  "お手本（サンドボックス）の中・種類の違うネットワークには作りません")
+                                  "お手本（作業用シーン）の中・種類の違うネットワークには作りません")
         self._make_btn.clicked.connect(self._make_node)
         self._make_btn.setVisible(False)  # 作る手順のときだけ出す
+        # 2 つのまとまりに、見出しを付ける（2026-12-02。どれが Houdini の画面を動かし、どれが調べる・聞くのか、一目で分かるように）
+        move_caption = QLabel("Houdini の画面を動かす")
+        move_caption.setStyleSheet(type_qss("caption", "#94a3b8"))
+        root.addWidget(move_caption)
         move_row = QHBoxLayout()
         for button in (self._apply_btn, self._example_btn, self._mine_btn, self._home_btn, self._make_btn):
             move_row.addWidget(button)
         move_row.addStretch()
         root.addLayout(move_row)
+        look_caption = QLabel("調べる・聞く")
+        look_caption.setStyleSheet(type_qss("caption", "#94a3b8"))
+        root.addWidget(look_caption)
         look_row = QHBoxLayout()
         for button in (self._ref_btn, self._terms_btn, self._ask_btn):
             look_row.addWidget(button)
@@ -718,12 +725,12 @@ class GuideWidget(QWidget):
 
         # 案内の設定（折りたたむ。ふだんは触らないもの）
         self._mode = QComboBox()
-        for label, key in (("自動（自分のネットワーク → 無ければ、生成したサンドボックス）", "auto"),
-                           ("自分のネットワークだけ", "own"), ("生成したサンドボックス（実物）だけ", "sandbox")):
+        for label, key in (("自動（自分のネットワーク → 無ければ、生成した作業用シーン）", "auto"),
+                           ("自分のネットワークだけ", "own"), ("生成した作業用シーン（実物）だけ", "sandbox")):
             self._mode.addItem(label, key)
         saved_mode = str(_state_get(_MODE_KEY, "auto") or "auto")
         self._mode.setCurrentIndex(max(0, self._mode.findData(saved_mode)))
-        self._mode.setToolTip("手順が指すノードを、どこから探すか。自動は、まず /obj の自分のネットワーク。無ければ、生成時のサンドボックスの実物を示します")
+        self._mode.setToolTip("手順が指すノードを、どこから探すか。自動は、まず /obj の自分のネットワーク。無ければ、生成時の作業用シーンの実物を示します")
         self._mode.currentIndexChanged.connect(self._on_mode_changed)
 
         self._auto_switch = QCheckBox("生成が終わったら、自動でこのタブに切り替える")

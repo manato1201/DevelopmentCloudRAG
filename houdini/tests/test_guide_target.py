@@ -98,7 +98,7 @@ class ResolveTargetTest(unittest.TestCase):
         hit = gm.resolve_step_target(world.hou, wrangle_step(), sandbox_path=SANDBOX)
         self.assertEqual(hit.node.path(), f"{SANDBOX}/geo1/vortex_points")
         self.assertEqual(hit.where, "sandbox")
-        self.assertIn("サンドボックス", hit.note)
+        self.assertIn("作業用シーン", hit.note)
 
     def test_auto_does_not_jump_to_the_sandbox_for_a_node_to_be_created(self):
         world = make_world({f"{SANDBOX}/geo1/vortex_points": "attribwrangle", "/obj/geo1": "geo"}, pwd="/obj")
