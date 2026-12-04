@@ -10,7 +10,7 @@ export function chatUiHtml(): string {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RAG Chat (Cloudflare POC)</title>
+<title>Houdini 学習アシスタント</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -205,8 +205,33 @@ export function chatUiHtml(): string {
      nav.tabsとtabpanelだけを隠し、header自体（APIキー入力欄）は隠さない
      ——そうしないとキーを入力する手段自体が消えてしまうため。 */
   body.locked nav.tabs, body.locked .tabpanel { display: none !important; }
-  #authGate { display: none; padding: 3rem 1rem; text-align: center; color: var(--muted); font-size: 1rem; margin: 0; }
+  /* 入口（2026-12-02）: 上の細い欄ではなく、真ん中のカードで API キーを入れる。入ったあとは、ヘッダーのキー欄を出さない（設定 → 入れ直す） */
+  #authGate { display: none; max-width: 520px; margin: 3.5rem auto 0; padding: 1.6rem 1.6rem 1.2rem; border: 1px solid var(--border);
+    border-radius: 14px; background: var(--panel); text-align: left; }
   body.locked #authGate { display: block; }
+  #authGate h2 { margin: 0 0 .5rem; font-size: 1.3rem; }
+  .auth-lead { margin: 0 0 1rem; color: var(--muted2); line-height: 1.6; }
+  .auth-label { display: block; font-size: .88rem; margin-bottom: .45rem; color: var(--text); }
+  .auth-row { display: flex; gap: .5rem; }
+  .auth-row input { flex: 1; min-width: 0; padding: .6rem .75rem; font-size: 1rem; }
+  #authGateMsg { margin: .7rem 0 0; font-size: .85rem; }
+  #apiKey { display: none !important; }
+  body.locked #level, body.locked #namespaceFocus, body.locked #myBudget, body.locked #whoami { display: none !important; }
+  /* 会話が空のときの案内（2026-12-02） */
+  #chatWelcome { max-width: 640px; margin: 2.5rem auto 1rem; padding: 0 1rem; text-align: center; }
+  #chatWelcome h2 { margin: 0 0 .4rem; font-size: 1.25rem; }
+  #chatWelcome p { margin: 0 0 1rem; color: var(--muted2); line-height: 1.6; }
+  .welcome-examples { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
+  .welcome-examples button { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px;
+    padding: .45rem .9rem; font-size: .9rem; cursor: pointer; }
+  .welcome-examples button:hover { border-color: var(--accent); }
+  /* 書き出しは、ふだん使わないので、小さなメニューにまとめる */
+  .export-menu { display: inline-block; position: relative; }
+  .export-menu > summary { list-style: none; cursor: pointer; }
+  .export-menu > summary::-webkit-details-marker { display: none; }
+  .export-menu[open] > .export-items { display: flex; }
+  .export-items { display: none; position: absolute; z-index: 20; top: 110%; left: 0; flex-direction: column; gap: .3rem; padding: .4rem;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; min-width: 12rem; }
   nav.tabs button[data-tab="admin"].hidden-tab { display: none; }
 
   #messages { flex: 1; overflow-y: auto; padding: 1.2rem; max-width: 860px; margin: 0 auto; width: 100%; }
@@ -431,6 +456,8 @@ export function chatUiHtml(): string {
     color: var(--muted); padding: .55rem .7rem; font-size: .84rem; font-weight: 600; cursor: pointer;
     font-family: inherit; text-align: left; white-space: normal;
   }
+  .subnav-group { font-size: .72rem; color: var(--muted); letter-spacing: .04em; margin: .8rem 0 .2rem .6rem; }
+  .subnav-group:first-child { margin-top: 0; }
   .admin-subnav button.active { color: var(--accent-text); border-left-color: var(--accent); background: var(--panel); border-radius: 0 8px 8px 0; }
   .admin-content { flex: 1; min-width: 0; }
   details.sync-settings { border: 1px solid var(--border); border-radius: 12px; padding: .7rem 1.2rem; margin-bottom: 1.2rem; }
@@ -758,18 +785,18 @@ export function chatUiHtml(): string {
 
 <header>
   <div class="header-row">
-    <h1>RAG Chat（Cloudflare POC）</h1>
+    <h1>Houdini 学習アシスタント</h1>
     <input type="password" id="apiKey" placeholder="APIキー（Bearer トークン）" autocomplete="off">
     <span id="whoami" class="whoami" title="いま入っているユーザー（キーの名前・役割・IDの先頭）"></span>
     <select id="namespaceFocus" title="検索対象を個別DBに絞り込む（精度向上）">
-      <option value="">全DB横断検索</option>
+      <option value="">すべての資料から探す</option>
     </select>
     <select id="level" title="回答のレベル。basic・applied・advanced を選ぶと、同じレベルの資料に絞り（レベルの付いていない資料は残します）、説明の深さも合わせます。おまかせ＝資料は絞らず、これまでの質問（使った専門用語）から、説明がだんだん高度になります。">
-      <option value="">レベル: 指定なし</option>
-      <option value="auto">レベル: おまかせ（成長）</option>
-      <option value="basic">レベル: basic（やさしく）</option>
-      <option value="applied">レベル: applied（仕組みまで）</option>
-      <option value="advanced">レベル: advanced（専門的に）</option>
+      <option value="">説明: ふつう</option>
+      <option value="auto">説明: おまかせ（使うほど深く）</option>
+      <option value="basic">説明: やさしく（basic）</option>
+      <option value="applied">説明: 仕組みまで（applied）</option>
+      <option value="advanced">説明: 専門的に（advanced）</option>
     </select>
     <span id="myBudget" class="hint" title="自分のAPIキーのトークン予算残量"></span>
     <div class="settings-wrap">
@@ -777,6 +804,7 @@ export function chatUiHtml(): string {
       <div id="settingsMenu" class="settings-menu" role="group" aria-label="設定">
       <button type="button" id="myConnBtn" class="hidden" title="自分専用の連携（Gmail・Drive・カレンダー・Jira・Backlog・公式MCP）。他の人からは見えません">自分用の連携</button>
       <button type="button" id="themeToggle" title="テーマ切替（自動 / ライト / ダーク）">テーマ: 自動</button>
+      <button type="button" id="changeKeyBtn" title="このブラウザに覚えた API キーを消して、入り直します（別の人のキーで入るとき・キーを変えたとき）">API キーを入れ直す</button>
       <select id="wallpaperSelect" aria-label="背景の壁紙" title="背景に、文字で描いた絵を薄く出す（既定はなし。動きを減らす設定のときは静止。狭い画面では出ない）">
         <option value="off" selected>背景: なし</option>
         <option value="critter">背景: クラゲ（右下）</option>
@@ -794,14 +822,23 @@ export function chatUiHtml(): string {
   </div>
   <nav class="tabs">
     <button data-tab="chat" class="active">チャット</button>
-    <button data-tab="graph">グラフ</button>
+    <button data-tab="graph" title="資料どうしのつながりを、立体の図で見ます">資料マップ</button>
     <button data-tab="history">履歴</button>
     <button data-tab="pinned">お気に入り</button>
     <button data-tab="admin">管理</button>
   </nav>
 </header>
 
-<div id="authGate" class="hint">APIキーを入力してください</div>
+<div id="authGate" class="auth-card">
+  <h2>Houdini 学習アシスタント</h2>
+  <p class="auth-lead">Houdini の公式ドキュメントをもとに、質問に答えます。答えには、もとにした資料（出典）が付きます。</p>
+  <label class="auth-label" for="apiKeyGate">管理者から受け取った API キーを貼り付けて、「はじめる」を押してください</label>
+  <div class="auth-row">
+    <input type="password" id="apiKeyGate" placeholder="API キーを貼り付け（Ctrl+V）" autocomplete="off">
+    <button type="button" class="btn primary" id="apiKeyGateBtn">はじめる</button>
+  </div>
+  <p id="authGateMsg" class="hint">API キーを入力してください</p>
+</div>
 
 <!-- チャットタブ -->
 <div class="tabpanel active" id="tab-chat">
@@ -813,7 +850,17 @@ export function chatUiHtml(): string {
       <button type="button" class="btn danger" id="nsPresetDelete" title="選んでいるプリセットを削除します">削除</button>
     </div>
   </div>
-  <div class="graph-toolbar"><button class="btn" id="newThreadBtn" title="いまの会話を履歴に残して、新しい会話を始めます">新しい会話</button><button class="btn" id="exportSessionBtn">会話全体をエクスポート</button></div>
+  <div class="graph-toolbar"><button class="btn" id="newThreadBtn" title="いまの会話を履歴に残して、新しい会話を始めます">＋ 新しい会話</button><details class="export-menu"><summary class="btn" title="いまの会話を、ファイルに保存します">書き出し ▾</summary><div class="export-items"><button class="btn" id="exportSessionBtn">Markdown で保存</button></div></details></div>
+  <div id="chatWelcome">
+    <h2>Houdini のことを、何でも聞いてください</h2>
+    <p>ノードの使い方・エラーの意味・次に何をすればよいか、など。下の例を押すか、いちばん下の欄に自分の言葉で入力してください。</p>
+    <div class="welcome-examples">
+      <button type="button" data-q="SOP と DOP の違いは？">SOP と DOP の違いは？</button>
+      <button type="button" data-q="Scatter で点の数を変えるには？">Scatter で点の数を変えるには？</button>
+      <button type="button" data-q="Houdini でまず何から覚えればいい？">まず何から覚えればいい？</button>
+      <button type="button" data-q="Attribute Wrangle で色を付けるには？">Wrangle で色を付けるには？</button>
+    </div>
+  </div>
   <canvas id="chatHero"></canvas>
   <div id="chatBody">
     <div id="messages"></div>
@@ -896,15 +943,20 @@ export function chatUiHtml(): string {
          違うので表示をもっと分割すべき」というフィードバックへの対応。ガイドと
          ナレッジ登録グループはeditorロールでも見え、それ以外はadmin-only-section
          （CSS側でeditorには非表示）にしている。 -->
+    <!-- 2026-12-02: よく見る順に並べ、まとまり（日々の確認 / 資料 / 設定）の見出しを付け、言葉をやさしくした。
+         data-subtab の値は変えていない（JS・バッジ・自動更新は、そのまま動く）。 -->
     <nav class="admin-subnav">
-      <button data-subtab="guide" class="active">ガイド</button>
-      <button data-subtab="overview" class="admin-only-section">Overview</button>
-      <button data-subtab="knowledge">ナレッジ登録</button>
-      <button data-subtab="users" class="admin-only-section">ユーザー・権限</button>
-      <button data-subtab="namespaces" class="admin-only-section">namespace管理</button>
-      <button data-subtab="usage" class="admin-only-section">利用状況・コスト</button>
-      <button data-subtab="pilot" class="admin-only-section">実証実験</button>
-      <button data-subtab="system" class="admin-only-section">システム</button>
+      <div class="subnav-group admin-only-section">日々の確認</div>
+      <button data-subtab="overview" class="admin-only-section" title="利用者数・資料の数・今月の使用量のまとめ">概要</button>
+      <button data-subtab="users" class="admin-only-section" title="API キーの発行・役割・予算と、使える量の追加申請">ユーザーと API キー</button>
+      <button data-subtab="usage" class="admin-only-section" title="使用量・費用・答えられなかった質問・チュートリアルの評価と記録">利用状況・費用</button>
+      <button data-subtab="pilot" class="admin-only-section" title="実証実験の集計・参加者・受け付ける回">実証実験</button>
+      <div class="subnav-group">資料</div>
+      <button data-subtab="knowledge" title="資料の登録・同期・連携（Drive・Notion・URL・動画など）">資料の登録</button>
+      <button data-subtab="namespaces" class="admin-only-section" title="資料の区分（namespace）と、区分ごとの予算">資料の区分（namespace）</button>
+      <div class="subnav-group">設定・説明</div>
+      <button data-subtab="system" class="admin-only-section" title="設定のバックアップ・ヘルスチェック・資料の巻き戻し">システム・バックアップ</button>
+      <button data-subtab="guide" class="active" title="管理タブでできること・役割ごとの見え方">管理タブの使い方</button>
     </nav>
 
     <!-- ダッシュボードの自動更新（2026-09-12追加）。コスト暴走をリアルタイムで
@@ -930,7 +982,7 @@ export function chatUiHtml(): string {
     <div class="admin-subpanel active" data-subtab="guide">
       <div class="guide-block">
         <h3>管理タブについて</h3>
-        <p>ナレッジベースの登録・システム設定・利用状況の確認をまとめて行うタブです。上のサブナビで見たいグループだけを表示できます。表示されるグループは自分のロールによって変わります（下表参照）。</p>
+        <p>資料の登録・利用者と API キー・利用状況の確認をまとめて行うタブです。左の一覧は、よく見る順に「日々の確認」「資料」「設定・説明」に分けてあります。見える項目は、役割によって変わります（下の表）。</p>
       </div>
       <div class="guide-block">
         <h3>ロールごとにできること</h3>
@@ -938,8 +990,8 @@ export function chatUiHtml(): string {
           <thead><tr><th>ロール</th><th>できること</th><th>見えるグループ</th></tr></thead>
           <tbody>
             <tr><td><span class="role-badge admin">admin</span></td><td>すべての操作（ユーザー/キー管理・namespace管理・バックアップ・ヘルスチェック・利用状況/コスト閲覧・KBロールバックを含む）</td><td>全グループ</td></tr>
-            <tr><td><span class="role-badge editor">editor</span></td><td>ナレッジ登録・KB同期の実行と履歴閲覧のみ</td><td>ガイド・ナレッジ登録</td></tr>
-            <tr><td><span class="role-badge member">member</span></td><td>チャット・グラフ・履歴・お気に入りの利用のみ（管理タブ自体が非表示）</td><td>-</td></tr>
+            <tr><td><span class="role-badge editor">editor</span></td><td>ナレッジ登録・KB同期の実行と履歴閲覧のみ</td><td>資料の登録・管理タブの使い方</td></tr>
+            <tr><td><span class="role-badge member">member</span></td><td>チャット・資料マップ・履歴・お気に入りの利用のみ（管理タブ自体が非表示）</td><td>-</td></tr>
           </tbody>
         </table>
         <p class="hint">実際の権限チェックは各操作のサーバー側エンドポイントが行っており、この画面の表示/非表示はあくまで見た目の都合です。</p>
@@ -947,12 +999,13 @@ export function chatUiHtml(): string {
       <div class="guide-block">
         <h3>各グループの役割</h3>
         <ul>
-          <li><b>Overview</b> — namespace数・発行済みキー数・今月のRAG/Claude利用状況のサマリー。</li>
-          <li><b>ナレッジ登録</b> — Drive/Notion同期・URL/YouTube/ファイル/FAQ/QA CSVの登録と、その同期履歴の確認。</li>
-          <li><b>ユーザー・権限</b> — APIキーの発行・ロール変更・削除・有効期限の設定。</li>
-          <li><b>namespace管理</b> — namespaceの作成・参考資料数上限・トークン予算しきい値の設定。</li>
-          <li><b>利用状況・コスト</b> — RAGトークン使用量、Claude/Gemini APIの推定コスト、監査ログ、回答への評価統計。</li>
-          <li><b>システム</b> — 設定バックアップ、ヘルスチェック・アラート通知、KBロールバック（元に戻せない操作）。</li>
+          <li><b>概要</b> — 資料の区分の数・発行済みキーの数・今月の使用量のまとめ。管理者は、管理タブを開くとここから始まります。</li>
+          <li><b>ユーザーと API キー</b> — <b>使える量の追加申請</b>（未処理があると、左の一覧に数が出ます）・API キーの発行・役割の変更・削除・有効期限・予算。</li>
+          <li><b>利用状況・費用</b> — 使用量、Claude/Gemini の推定費用、答えられなかった質問、Houdini チュートリアルの評価と<b>生成したチュートリアルの本文</b>、監査ログ。</li>
+          <li><b>実証実験</b> — 集計・参加者ごとの記録・受け付ける回の切り替え。</li>
+          <li><b>資料の登録</b> — Drive/Notion の同期・URL/YouTube/ファイル/FAQ/QA CSV の登録と、同期の履歴。外部サービスとの連携は、折りたたみの中です。編集者は、ここから始まります。</li>
+          <li><b>資料の区分（namespace）</b> — 区分の作成・参考資料数の上限・予算のしきい値。</li>
+          <li><b>システム・バックアップ</b> — 設定のバックアップ、ヘルスチェック・アラート通知、資料の巻き戻し（元に戻せない操作）。</li>
         </ul>
       </div>
     </div>
@@ -960,7 +1013,7 @@ export function chatUiHtml(): string {
     <!-- Overview: admin専用 -->
     <div class="admin-subpanel admin-only-section" data-subtab="overview">
       <div class="section">
-        <h2>Overview</h2>
+        <h2>概要</h2>
         <p class="hint">namespace・利用中キー・今月のRAG/Claude利用状況のサマリーです。</p>
         <div class="kpi-grid" id="adminOverviewKpis"></div>
         <div class="overview-cols">
@@ -1235,6 +1288,22 @@ export function chatUiHtml(): string {
       </div>
 
       <div class="section">
+        <h2>使える量の追加申請</h2>
+        <p class="hint">予算を使い切った利用者が、Houdiniパネルから送った追加の申請です。承認すると、その量だけ使用量を戻します（上限は変えません。2026-12-01追加）。</p>
+        <div class="field-row">
+          <label>状態</label>
+          <select id="budgetRequestStatus">
+            <option value="pending" selected>未処理</option>
+            <option value="">すべて</option>
+            <option value="approved">承認済み</option>
+            <option value="rejected">却下</option>
+          </select>
+          <button class="btn" id="refreshBudgetRequests">再読み込み</button>
+        </div>
+        <div class="table-scroll"><table class="admin-table" id="budgetRequestsTable"><thead><tr><th>日時</th><th>ユーザー</th><th>種類</th><th>申請量</th><th>理由</th><th>状態</th><th></th></tr></thead><tbody></tbody></table></div>
+      </div>
+
+      <div class="section">
         <h2>新しいAPIキーを発行</h2>
         <div class="field-row"><label>名前</label><input type="text" id="newKeyName" placeholder="例: Unity Client, Alice"></div>
         <div class="field-row"><label>権限</label>
@@ -1276,21 +1345,6 @@ export function chatUiHtml(): string {
         <div class="table-scroll"><table class="admin-table" id="keysTable"><thead><tr><th>名前 / 最終利用</th><th>ロール</th><th>有効期限</th><th title="使用量 / 上限と、使用率（ドーナツ）">RAG予算（使用率）</th><th title="チュートリアル生成などで使うClaudeの予算">Claude予算</th><th></th></tr></thead><tbody></tbody></table></div>
       </div>
 
-      <div class="section">
-        <h2>トークンの追加申請</h2>
-        <p class="hint">予算を使い切った利用者が、Houdiniパネルから送った追加の申請です。承認すると、その量だけ使用量を戻します（上限は変えません。2026-12-01追加）。</p>
-        <div class="field-row">
-          <label>状態</label>
-          <select id="budgetRequestStatus">
-            <option value="pending" selected>未処理</option>
-            <option value="">すべて</option>
-            <option value="approved">承認済み</option>
-            <option value="rejected">却下</option>
-          </select>
-          <button class="btn" id="refreshBudgetRequests">再読み込み</button>
-        </div>
-        <div class="table-scroll"><table class="admin-table" id="budgetRequestsTable"><thead><tr><th>日時</th><th>ユーザー</th><th>種類</th><th>申請量</th><th>理由</th><th>状態</th><th></th></tr></thead><tbody></tbody></table></div>
-      </div>
     </div>
 
     <!-- namespace管理: admin専用 -->
@@ -1685,6 +1739,47 @@ export function chatUiHtml(): string {
     loadNamespaceFocus();
   }, 600);
 
+  // 入口のカード（2026-12-02）。カードに入れたキーを、いつものキー欄に渡す（上の見張りが、変わったことに気づいて入る）
+  (function setupAuthCard() {
+    const gateInput = document.getElementById("apiKeyGate");
+    const gateBtn = document.getElementById("apiKeyGateBtn");
+    if (!gateInput || !gateBtn) return;
+    const submit = () => {
+      const value = gateInput.value.trim();
+      if (!value) { const m = document.getElementById("authGateMsg"); if (m) m.textContent = "API キーを貼り付けてください"; return; }
+      apiKeyEl.value = value;
+      gateInput.value = "";
+    };
+    gateBtn.addEventListener("click", submit);
+    gateInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+    const change = document.getElementById("changeKeyBtn");
+    if (change) change.addEventListener("click", () => {
+      if (!confirm("このブラウザに覚えた API キーを消して、入り直しますか？")) return;
+      try { localStorage.removeItem("ragPocApiKey"); } catch { /* 消せなくても、入り直せる */ }
+      apiKeyEl.value = "";
+      location.reload();
+    });
+  })();
+
+  // 会話が空のときの案内と、質問の例（押すと、そのまま聞く）
+  (function setupChatWelcome() {
+    const welcome = document.getElementById("chatWelcome");
+    const messages = document.getElementById("messages");
+    if (!welcome || !messages) return;
+    const sync = () => { welcome.style.display = messages.children.length === 0 ? "" : "none"; };
+    new MutationObserver(sync).observe(messages, { childList: true });
+    sync();
+    welcome.querySelectorAll("button[data-q]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const input = document.getElementById("input");
+        const send = document.getElementById("send");
+        if (!input || !send) return;
+        input.value = btn.dataset.q || "";
+        send.click();
+      });
+    });
+  })();
+
   // APIキー入力前は機能を一切見せない・管理者以外には管理タブを見せない（2026-08-29追加）。
   // 実際の権限チェックはサーバー側の各/admin/*エンドポイントのrequireAdmin()が唯一の正で
   // あり、これはあくまでUIの見た目を整えるためのもの（隠しているだけのタブを直接叩かれても
@@ -1716,7 +1811,7 @@ export function chatUiHtml(): string {
     document.body.dataset.role = role || "";
     currentUserRole = role || null;
     if (message !== undefined) {
-      const gate = document.getElementById("authGate");
+      const gate = document.getElementById("authGateMsg");
       if (gate) gate.textContent = message;
     }
     const myConn = document.getElementById("myConnBtn");
@@ -1821,6 +1916,9 @@ export function chatUiHtml(): string {
       });
       box.appendChild(chip);
     });
+    // 資料の範囲が 1 つしかないときは、範囲を選ぶ・保存する意味が無いので、出さない（2026-12-02）
+    const bar = box.closest(".ns-bar");
+    if (bar) bar.style.display = namespaces.length > 1 ? "" : "none";
   }
 
   // 検索範囲のプリセット（名前を付けて保存した、検索対象の組み合わせ）
@@ -2042,7 +2140,7 @@ export function chatUiHtml(): string {
         el.appendChild(budgetMeter(label, pct, isLow));
         const span = document.createElement("span");
         span.className = isLow ? "budget-low" : "";
-        span.textContent = label + " 残り" + pct + "%";
+        span.textContent = (label === "Claude" ? "生成" : "質問") + "に使える量 " + pct + "%";
         el.appendChild(span);
         titleLines.push(label + ": " + b.used.toLocaleString() + " / " + b.limit.toLocaleString() + " 使用");
       });
@@ -2212,6 +2310,15 @@ export function chatUiHtml(): string {
   // 管理タブを離れたら止める（他のタブを見ている間もバックグラウンドで通信し続ける
   // 意味が無いため）。管理タブへ戻ったときはトグルがオンならstartAutoRefresh()で
   // 再開させる。
+  // 管理タブを初めて開いたときは、よく使う画面から始める（管理者 = 概要、編集者 = 資料の登録）。2回目からは、前に開いていた画面のまま（2026-12-02）
+  let adminOpenedOnce = false;
+  document.querySelector('nav.tabs button[data-tab="admin"]').addEventListener("click", () => {
+    if (!adminOpenedOnce) {
+      adminOpenedOnce = true;
+      const first = document.querySelector('.admin-subnav button[data-subtab="' + (currentUserRole === "admin" ? "overview" : "knowledge") + '"]');
+      if (first) setTimeout(() => first.click(), 0);
+    }
+  });
   document.querySelector('nav.tabs button[data-tab="admin"]').addEventListener("click", () => {
     if (autoRefreshToggleEl.checked) startAutoRefresh();
   });
@@ -3565,7 +3672,7 @@ ${ASCII_ART_JS}
     const btn = document.createElement("button");
     btn.className = "btn";
     btn.id = "exportSessionJsonBtn";
-    btn.textContent = "会話をJSONで書き出し";
+    btn.textContent = "JSON で保存";
     btn.addEventListener("click", () => {
       if (sessionLog.length === 0) { showToast("まだ会話がありません", "error"); return; }
       downloadJson("rag-chat-" + dateStamp() + ".json", {

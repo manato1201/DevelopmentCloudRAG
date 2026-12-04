@@ -71,7 +71,7 @@ assert.doesNotMatch(
   /id="explain"/,
   "the level and the explanation depth are one selector now",
 );
-assert.match(html, /レベル: おまかせ（成長）/);
+assert.match(html, /説明: おまかせ（使うほど深く）/);
 assert.match(
   code,
   /level: levelFilter\(\), explain: levelEl\.value \|\| undefined/,
@@ -84,8 +84,12 @@ assert.match(code, /data\.explain\.introduced/);
 // 段階④（2026-10-27）: 実証実験の集計（管理者だけ）
 assert.match(
   html,
-  /<button data-subtab="pilot" class="admin-only-section">実証実験<\/button>/,
+  /<button data-subtab="pilot" class="admin-only-section"[^>]*>実証実験<\/button>/,
 );
+// 2026-12-02: 管理タブの左の一覧は、まとまりの見出しを付けて、よく見る順（概要 → ユーザーと API キー → …）
+assert.match(html, /<div class="subnav-group admin-only-section">日々の確認<\/div>/);
+assert.ok(html.indexOf('data-subtab="overview"') < html.indexOf('data-subtab="knowledge"'), "overview comes before knowledge");
+assert.match(code, /currentUserRole === "admin" \? "overview" : "knowledge"/, "the first admin page depends on the role");
 assert.match(
   html,
   /<div class="admin-subpanel admin-only-section" data-subtab="pilot">/,
@@ -109,3 +113,12 @@ assert.ok(settingsMotion, "the settings menu transition is inside prefers-reduce
 assert.ok(!/infinite/.test(settingsMotion[0]), "no infinite loop is added");
 // 管理の鍵一覧は 6 列
 assert.equal((html.match(/<table class="admin-table" id="keysTable"><thead><tr>([\s\S]*?)<\/tr>/)[1].match(/<th/g) || []).length, 6);
+
+// 2026-12-02: 入口は、真ん中のカードで API キーを入れる。入ったあとは、ヘッダーのキー欄を出さない（設定 → 入れ直す）
+assert.match(html, /id="apiKeyGate"/);
+assert.match(html, /id="apiKeyGateBtn"/);
+assert.match(html, /id="changeKeyBtn"/);
+assert.match(html, /id="authGateMsg"/);
+// 会話が空のときの案内と、押すとそのまま聞ける質問の例
+assert.match(html, /id="chatWelcome"/);
+assert.match(html, /data-q="SOP と DOP の違いは？"/);
