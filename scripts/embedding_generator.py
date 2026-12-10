@@ -6,9 +6,8 @@ embedding_generator.py — エンベディング生成モジュール
 
 import logging
 import os
+import threading
 from typing import List
-
-from sentence_transformers import SentenceTransformer
 
 
 class EmbeddingGenerator:
@@ -28,13 +27,25 @@ class EmbeddingGenerator:
         self.logger = logging.getLogger("embedding_generator")
         self.logger.setLevel(logging.INFO)
 
-        self.logger.info(f"モデル '{self.model_name}' を読み込んでいます...")
-        try:
-            self.model = SentenceTransformer(self.model_name)
-            self.logger.info(f"モデル '{self.model_name}' を読み込みました")
-        except Exception as e:
-            self.logger.error(f"モデル '{self.model_name}' の読み込みに失敗しました: {str(e)}")
-            raise
+        # モデル(と torch)は、最初に使うときに読み込む。MCP サーバーは Claude のセッションごとに起動し、
+        # 一度も検索しないものが多い。起動時に読み込むと、1 本で約 4GB のメモリを占め続ける。
+        self._model = None
+        self._model_lock = threading.Lock()
+
+    @property
+    def model(self):
+        with self._model_lock:
+            if self._model is None:
+                self.logger.info(f"モデル '{self.model_name}' を読み込んでいます...")
+                try:
+                    from sentence_transformers import SentenceTransformer
+
+                    self._model = SentenceTransformer(self.model_name)
+                except Exception as e:
+                    self.logger.error(f"モデル '{self.model_name}' の読み込みに失敗しました: {str(e)}")
+                    raise
+                self.logger.info(f"モデル '{self.model_name}' を読み込みました")
+            return self._model
 
     def _add_prefix(self, text: str, prefix: str) -> str:
         if not prefix:
